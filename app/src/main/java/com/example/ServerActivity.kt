@@ -294,6 +294,23 @@ private fun ServerDashboardScreen(
                 AnimatedVisibility(visible = state.isRunning) {
                     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                         PlaylistUrlCard(
+                            title = stringResource(R.string.server_web_portal_label),
+                            description = stringResource(R.string.server_web_portal_desc),
+                            url = state.dashboardUrl,
+                            icon = Icons.Filled.Computer,
+                            accentColor = ElectricCrimson,
+                            copyTag = "copy_dashboard_url_button",
+                            shareTag = "share_dashboard_url_button",
+                            onCopy = { copyUrl(state.dashboardUrl) },
+                            onShare = {
+                                shareUrl(
+                                    context.getString(R.string.server_web_portal_label),
+                                    state.dashboardUrl,
+                                )
+                            },
+                        )
+
+                        PlaylistUrlCard(
                             title = stringResource(R.string.server_vlc_playlist_label),
                             description = stringResource(R.string.server_vlc_playlist_desc),
                             url = state.vlcPlaylistUrl,
@@ -323,23 +340,6 @@ private fun ServerDashboardScreen(
                                 shareUrl(
                                     context.getString(R.string.server_full_playlist_label),
                                     state.fullPlaylistUrl,
-                                )
-                            },
-                        )
-
-                        PlaylistUrlCard(
-                            title = stringResource(R.string.server_web_portal_label),
-                            description = stringResource(R.string.server_web_portal_desc),
-                            url = state.dashboardUrl,
-                            icon = Icons.Filled.Computer,
-                            accentColor = ElectricCrimson,
-                            copyTag = "copy_dashboard_url_button",
-                            shareTag = "share_dashboard_url_button",
-                            onCopy = { copyUrl(state.dashboardUrl) },
-                            onShare = {
-                                shareUrl(
-                                    context.getString(R.string.server_web_portal_label),
-                                    state.dashboardUrl,
                                 )
                             },
                         )

@@ -20,6 +20,8 @@ import kotlinx.coroutines.launch
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import org.json.JSONArray
+import org.json.JSONObject
 import java.io.BufferedInputStream
 import java.io.BufferedOutputStream
 import java.io.ByteArrayOutputStream
@@ -35,11 +37,13 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 
 /**
- * Lightweight embedded HTTP/1.1 playlist and stream proxy server for VLC Player & PC IPTV clients.
+ * Lightweight embedded HTTP/1.1 Web App, M3U playlist, and stream proxy server.
  *
  * Endpoints:
- * - GET /                      : PC Web Dashboard (download .m3u, copy URLs, browse channels)
- * - GET /vlc.m3u               : VLC-ready M3U playlist (direct/proxied HLS streams without ClearKey DRM)
+ * - GET /                      : Full PlusTV Web App (in-browser Shaka/HLS live player + VLC M3U links)
+ * - GET /api/channels          : JSON channel directory for the Web App
+ * - GET /api/resolve?id=<idx>  : Resolves stream URL, cookies, and ClearKey DRM keys for Web Player
+ * - GET /vlc.m3u               : VLC-ready M3U playlist (proxied HLS/direct streams)
  * - GET /playlist.m3u          : Full M3U playlist (all channels with proxy + #EXTVLCOPT + #KODIPROP)
  * - GET /stream/<idx>/...      : Live stream entry & relative DASH/HLS segment proxy
  * - GET /proxy?id=<idx>&u=...  : Upstream manifest/segment/key proxy injecting per-channel headers & cookies
@@ -199,7 +203,19 @@ class PlaylistHttpServer(
             }
 
             if (method == "OPTIONS") {
-                sendTextResponse(output, 204, "No Content", "text/plain", "", headOnly = true)
+                sendTextResponse(
+                    output = output,
+                    code = 204,
+                    reason = "No Content",
+                    contentType = "text/plain",
+                    body = "",
+                    headOnly = true,
+                    extraHeaders = mapOf(
+                        "Access-Control-Allow-Methods" to "GET, HEAD, OPTIONS",
+                        "Access-Control-Allow-Headers" to "*",
+                        "Access-Control-Max-Age" to "86400",
+                    ),
+                )
                 return
             }
 
@@ -233,9 +249,31 @@ class PlaylistHttpServer(
 
             when {
                 path == "/" || path == "/index.html" -> {
-                    LocalServerState.recordRequest()
-                    val html = buildPcDashboardHtml(serverBaseUrl, channelsCache)
+                    LocalServerState.recordRequest("Web App")
+                    val html = loadWebAppHtml(serverBaseUrl, channelsCache)
                     sendTextResponse(output, 200, "OK", "text/html; charset=utf-8", html, headOnly)
+                }
+
+                path == "/api/channels" -> {
+                    val json = buildChannelsApiJson(serverBaseUrl, channelsCache)
+                    sendTextResponse(output, 200, "OK", "application/json; charset=utf-8", json, headOnly)
+                }
+
+                path == "/api/resolve" -> {
+                    val idx = queryParams["id"]?.toIntOrNull()
+                    val forceRefresh = queryParams["refresh"] == "1" || queryParams["refresh"] == "true"
+                    if (idx == null || idx !in channelsCache.indices) {
+                        sendTextResponse(
+                            output,
+                            404,
+                            "Not Found",
+                            "application/json; charset=utf-8",
+                            JSONObject().put("ok", false).put("error", "Channel not found").toString(),
+                            headOnly,
+                        )
+                        return
+                    }
+                    handleApiResolve(output, idx, forceRefresh, headOnly)
                 }
 
                 path == "/playlist.m3u" || path == "/playlist.m3u8" -> {
@@ -402,6 +440,95 @@ class PlaylistHttpServer(
         )
     }
 
+    private suspend fun handleApiResolve(
+        output: OutputStream,
+        channelIndex: Int,
+        forceRefresh: Boolean,
+        headOnly: Boolean,
+    ) {
+        val channel = channelsCache.getOrNull(channelIndex) ?: return
+        if (forceRefresh) {
+            sessionCache.remove(channelIndex)
+        }
+        val session = getOrResolveSession(channelIndex, channel)
+        if (session == null) {
+            val errJson = JSONObject()
+                .put("ok", false)
+                .put("error", "Could not resolve live stream for ${channel.name}")
+                .toString()
+            sendTextResponse(output, 502, "Bad Gateway", "application/json; charset=utf-8", errJson, headOnly)
+            return
+        }
+
+        val cfg = session.config
+        val isDash = cfg.mimeType == MimeTypes.APPLICATION_MPD ||
+            cfg.streamUrl.substringBefore('?').endsWith(".mpd", ignoreCase = true)
+        val ext = if (isDash) "index.mpd" else "index.m3u8"
+        val clearKeysObj = JSONObject()
+        extractClearKeyHexPairs(cfg.clearKeyPayloadJson, channel).forEach { (kidHex, keyHex) ->
+            clearKeysObj.put(kidHex, keyHex)
+        }
+
+        val payload = JSONObject()
+            .put("ok", true)
+            .put("index", channelIndex)
+            .put("name", channel.name)
+            .put("streamUrl", "/stream/$channelIndex/$ext")
+            .put("mimeType", cfg.mimeType)
+            .put("isDash", isDash)
+            .put("clearKeys", clearKeysObj)
+            .put("licenseUrl", cfg.licenseUrl)
+            .put("requiresAutoRefresh", cfg.requiresAutoRefresh)
+            .put("sourceLabel", cfg.sourceLabel)
+            .toString()
+
+        LocalServerState.recordRequest(channel.name)
+        sendTextResponse(output, 200, "OK", "application/json; charset=utf-8", payload, headOnly)
+    }
+
+    private fun extractClearKeyHexPairs(
+        clearKeyPayloadJson: String?,
+        channel: Channel,
+    ): Map<String, String> {
+        val result = LinkedHashMap<String, String>()
+        if (!clearKeyPayloadJson.isNullOrBlank()) {
+            runCatching {
+                val root = JSONObject(clearKeyPayloadJson)
+                val keys = root.optJSONArray("keys") ?: return@runCatching
+                for (i in 0 until keys.length()) {
+                    val item = keys.optJSONObject(i) ?: continue
+                    val kidB64 = item.optString("kid")
+                    val kB64 = item.optString("k")
+                    if (kidB64.isNotBlank() && kB64.isNotBlank()) {
+                        val kidHex = base64UrlToHex(kidB64)
+                        val kHex = base64UrlToHex(kB64)
+                        if (kidHex.isNotBlank() && kHex.isNotBlank()) {
+                            result[kidHex] = kHex
+                        }
+                    }
+                }
+            }
+        }
+        if (result.isEmpty()) {
+            channel.allKeys.forEach { (kid, k) ->
+                if (kid.isNotBlank() && k.isNotBlank()) {
+                    result[kid.replace("-", "").lowercase()] = k.replace("-", "").lowercase()
+                }
+            }
+        }
+        if (result.isEmpty() && channel.keyId.isNotBlank() && channel.key.isNotBlank()) {
+            result[channel.keyId.replace("-", "").lowercase()] = channel.key.replace("-", "").lowercase()
+        }
+        return result
+    }
+
+    private fun base64UrlToHex(b64Url: String): String {
+        return runCatching {
+            val bytes = Base64.decode(b64Url, Base64.URL_SAFE or Base64.NO_PADDING or Base64.NO_WRAP)
+            bytes.joinToString("") { "%02x".format(it) }
+        }.getOrDefault("")
+    }
+
     private suspend fun getOrResolveSession(channelIndex: Int, channel: Channel): CachedSession? {
         val now = System.currentTimeMillis()
         val cached = sessionCache[channelIndex]
@@ -551,6 +678,11 @@ class PlaylistHttpServer(
 
                 if (code in 200..299 && isMpdByMeta) {
                     val rawMpd = resp.body?.string().orEmpty()
+                    // Keep session base directory synced with any final CDN redirect so relative DASH segments resolve cleanly
+                    val redirectedBase = computeBaseDirectoryUrl(finalUpstreamUrl)
+                    if (redirectedBase != session.upstreamBaseUrl) {
+                        sessionCache[channelIndex] = session.copy(upstreamBaseUrl = redirectedBase)
+                    }
                     val rewritten = rewriteDashManifest(rawMpd, finalUpstreamUrl, serverBaseUrl, channelIndex)
                     sendTextResponse(
                         output = output,
@@ -563,7 +695,7 @@ class PlaylistHttpServer(
                     return true
                 }
 
-                // Stream binary video/audio/key bytes directly to VLC
+                // Stream binary video/audio/key bytes directly to VLC / Web Browser
                 val body = resp.body
                 val contentLength = body?.contentLength() ?: -1L
                 val headers = buildString {
@@ -575,6 +707,7 @@ class PlaylistHttpServer(
                     resp.header("Content-Range")?.let { append("Content-Range: $it\r\n") }
                     resp.header("Accept-Ranges")?.let { append("Accept-Ranges: $it\r\n") }
                     append("Access-Control-Allow-Origin: *\r\n")
+                    append("Access-Control-Expose-Headers: Content-Length, Content-Range, Content-Type\r\n")
                     append("Connection: close\r\n\r\n")
                 }
                 output.write(headers.toByteArray(StandardCharsets.UTF_8))
@@ -700,6 +833,44 @@ class PlaylistHttpServer(
             sb.append("$serverBaseUrl/stream/$index/$ext\n")
         }
         return sb.toString()
+    }
+
+    private fun loadWebAppHtml(serverBaseUrl: String, channels: List<Channel>): String {
+        return runCatching {
+            appContext.assets.open("webapp.html").bufferedReader(StandardCharsets.UTF_8).use { it.readText() }
+        }.getOrElse {
+            buildPcDashboardHtml(serverBaseUrl, channels)
+        }
+    }
+
+    private fun buildChannelsApiJson(serverBaseUrl: String, channels: List<Channel>): String {
+        val arr = JSONArray()
+        channels.forEachIndexed { idx, ch ->
+            val lower = ch.url.lowercase()
+            val isDash = lower.contains(".mpd") || lower.contains("/mpd/") || lower.contains("jio.com")
+            val hasDrm = ch.keyId.isNotBlank() || ch.key.isNotBlank() || ch.keyUrl.isNotBlank() ||
+                ch.licenseUrl.isNotBlank() || ch.allKeys.isNotEmpty() || lower.contains("jio.com")
+            val vlcOk = isVlcFriendlyChannel(ch)
+            val ext = if (isDash) "index.mpd" else "index.m3u8"
+            arr.put(
+                JSONObject()
+                    .put("index", idx)
+                    .put("id", ch.id)
+                    .put("name", ch.name)
+                    .put("logo", ch.logo)
+                    .put("cat", ch.cat)
+                    .put("isDash", isDash)
+                    .put("hasDrm", hasDrm)
+                    .put("vlcReady", vlcOk)
+                    .put("streamPath", "/stream/$idx/$ext")
+            )
+        }
+        return JSONObject()
+            .put("total", channels.size)
+            .put("vlcReady", channels.count { isVlcFriendlyChannel(it) })
+            .put("serverUrl", serverBaseUrl)
+            .put("channels", arr)
+            .toString()
     }
 
     private fun buildPcDashboardHtml(serverBaseUrl: String, channels: List<Channel>): String {
