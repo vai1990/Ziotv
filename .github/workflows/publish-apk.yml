@@ -1,0 +1,113 @@
+name: Publish Debug APK Release
+
+on:
+  push:
+    branches:
+      - main
+      - master
+    paths:
+      - "apk-distribution/app-debug.apk"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  publish-apk:
+    name: Validate & Publish Prebuilt Debug APK
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Validate prebuilt APK and SHA-256 checksum
+        id: validate
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          APK_PATH="apk-distribution/app-debug.apk"
+          SHA_PATH="apk-distribution/app-debug.apk.sha256"
+
+          if [[ ! -f "$APK_PATH" || ! -s "$APK_PATH" ]]; then
+            echo "::error::Missing or empty APK file at $APK_PATH"
+            exit 1
+          fi
+
+          if [[ ! -f "$SHA_PATH" || ! -s "$SHA_PATH" ]]; then
+            echo "::error::Missing or empty checksum file at $SHA_PATH"
+            exit 1
+          fi
+
+          ACTUAL_SHA=$(sha256sum "$APK_PATH" | awk '{print $1}')
+          RECORDED_SHA=$(awk 'NR==1 {print $1}' "$SHA_PATH")
+
+          if [[ -z "$RECORDED_SHA" || "$ACTUAL_SHA" != "$RECORDED_SHA" ]]; then
+            echo "::error::SHA-256 mismatch. Recorded: '$RECORDED_SHA' vs Actual: '$ACTUAL_SHA'"
+            exit 1
+          fi
+
+          (cd apk-distribution && sha256sum -c app-debug.apk.sha256)
+
+          unzip -tq "$APK_PATH"
+
+          APK_SIZE_BYTES=$(stat -c%s "$APK_PATH")
+          APK_SIZE_HUMAN=$(numfmt --to=iec --suffix=B "$APK_SIZE_BYTES")
+
+          echo "sha256=$ACTUAL_SHA" >> "$GITHUB_OUTPUT"
+          echo "size_bytes=$APK_SIZE_BYTES" >> "$GITHUB_OUTPUT"
+          echo "size_human=$APK_SIZE_HUMAN" >> "$GITHUB_OUTPUT"
+
+      - name: Create GitHub Release and upload APK
+        id: release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+
+          RELEASE_TAG="debug-apk-build-${GITHUB_RUN_NUMBER}-${GITHUB_RUN_ATTEMPT}"
+          APK_SHA="${{ steps.validate.outputs.sha256 }}"
+          APK_SIZE_HUMAN="${{ steps.validate.outputs.size_human }}"
+          APK_SIZE_BYTES="${{ steps.validate.outputs.size_bytes }}"
+          DIRECT_DOWNLOAD_URL="https://github.com/${GITHUB_REPOSITORY}/releases/latest/download/app-debug.apk"
+          RELEASE_PAGE_URL="https://github.com/${GITHUB_REPOSITORY}/releases/tag/${RELEASE_TAG}"
+
+          NOTES=$(cat <<EOF
+          Prebuilt Android Debug APK compiled inside Google AI Studio.
+
+          - **File:** \`app-debug.apk\`
+          - **Size:** ${APK_SIZE_HUMAN} (${APK_SIZE_BYTES} bytes)
+          - **SHA-256:** \`${APK_SHA}\`
+          - **Direct Download (Latest):** ${DIRECT_DOWNLOAD_URL}
+          EOF
+          )
+
+          gh release create "$RELEASE_TAG" \
+            "apk-distribution/app-debug.apk#app-debug.apk" \
+            --title "Debug APK (${RELEASE_TAG})" \
+            --notes "$NOTES" \
+            --latest
+
+          echo "release_tag=$RELEASE_TAG" >> "$GITHUB_OUTPUT"
+          echo "release_url=$RELEASE_PAGE_URL" >> "$GITHUB_OUTPUT"
+          echo "download_url=$DIRECT_DOWNLOAD_URL" >> "$GITHUB_OUTPUT"
+
+      - name: Write job summary
+        if: success()
+        shell: bash
+        run: |
+          set -euo pipefail
+          {
+            echo "## Android Debug APK Published"
+            echo ""
+            echo "| Field | Value |"
+            echo "| :--- | :--- |"
+            echo "| **Release Tag** | \`${{ steps.release.outputs.release_tag }}\` |"
+            echo "| **APK Asset** | \`app-debug.apk\` |"
+            echo "| **APK Size** | ${{ steps.validate.outputs.size_human }} (${{ steps.validate.outputs.size_bytes }} bytes) |"
+            echo "| **SHA-256** | \`${{ steps.validate.outputs.sha256 }}\` |"
+            echo "| **Release Page** | ${{ steps.release.outputs.release_url }} |"
+            echo "| **Direct Latest APK Download** | ${{ steps.release.outputs.download_url }} |"
+          } >> "$GITHUB_STEP_SUMMARY"

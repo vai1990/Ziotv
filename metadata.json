@@ -1,0 +1,6 @@
+{
+  "name": "PlusTV",
+  "description": "Live TV streaming app featuring a WebView channel portal with JS bridge, hybrid stream/cookie resolver, and Media3 ExoPlayer with ClearKey DRM.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
