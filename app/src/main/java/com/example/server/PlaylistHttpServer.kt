@@ -72,6 +72,9 @@ class PlaylistHttpServer(
         val config: ResolvedStreamConfig,
         val upstreamBaseUrl: String,
         val resolvedAtMs: Long,
+        val clearKeys: Map<String, ByteArray> = emptyMap(),
+        val trackMap: ConcurrentHashMap<Int, TrackEncryptionInfo> = ConcurrentHashMap(),
+        @Volatile var activeCookie: String = config.activeCookie,
     )
 
     private val sessionCache = ConcurrentHashMap<Int, CachedSession>()
@@ -89,7 +92,7 @@ class PlaylistHttpServer(
         var boundPort = preferredPort
         for (port in preferredPort..(preferredPort + 15)) {
             try {
-                boundSocket = ServerSocket(port, 64, InetAddress.getByName("0.0.0.0")).apply {
+                boundSocket = ServerSocket(port, 128, InetAddress.getByName("0.0.0.0")).apply {
                     reuseAddress = true
                 }
                 boundPort = port
@@ -304,6 +307,35 @@ class PlaylistHttpServer(
                     )
                 }
 
+                path.startsWith("/p/") -> {
+                    // Format: /p/<idx>/<b64BaseDir>/<relativePath>?<query>
+                    // Path-based proxy preserving RFC 3986 relative URL resolution for DASH BaseURL & templates
+                    val partsAfterP = path.removePrefix("/p/").split("/", limit = 3)
+                    val idx = partsAfterP.getOrNull(0)?.toIntOrNull()
+                    val b64Base = partsAfterP.getOrNull(1).orEmpty()
+                    val relPath = partsAfterP.getOrNull(2).orEmpty()
+                    val decodedBase = decodeBase64Url(b64Base)
+                    if (idx == null || idx !in channelsCache.indices || decodedBase.isBlank()) {
+                        sendTextResponse(output, 400, "Bad Request", "text/plain", "Invalid path proxy parameters")
+                        return
+                    }
+                    val suffix = if (query.isNotBlank()) "$relPath?$query" else relPath
+                    val targetUrl = if (suffix.isBlank()) {
+                        decodedBase
+                    } else {
+                        decodedBase.toHttpUrlOrNull()?.resolve(suffix)?.toString()
+                            ?: "${decodedBase.trimEnd('/')}/${suffix.trimStart('/')}"
+                    }
+                    handleProxyRequest(
+                        output = output,
+                        channelIndex = idx,
+                        upstreamUrl = targetUrl,
+                        serverBaseUrl = serverBaseUrl,
+                        clientRange = reqHeaders["range"],
+                        headOnly = headOnly,
+                    )
+                }
+
                 path == "/proxy" -> {
                     val idx = queryParams["id"]?.toIntOrNull()
                     val encodedUrl = queryParams["u"].orEmpty()
@@ -476,6 +508,7 @@ class PlaylistHttpServer(
             .put("streamUrl", "/stream/$channelIndex/$ext")
             .put("mimeType", cfg.mimeType)
             .put("isDash", isDash)
+            .put("serverDecrypted", session.clearKeys.isNotEmpty())
             .put("clearKeys", clearKeysObj)
             .put("licenseUrl", cfg.licenseUrl)
             .put("requiresAutoRefresh", cfg.requiresAutoRefresh)
@@ -522,6 +555,31 @@ class PlaylistHttpServer(
         return result
     }
 
+    private fun extractClearKeyByteMap(
+        clearKeyPayloadJson: String?,
+        channel: Channel,
+    ): Map<String, ByteArray> {
+        val hexMap = extractClearKeyHexPairs(clearKeyPayloadJson, channel)
+        val out = LinkedHashMap<String, ByteArray>()
+        hexMap.forEach { (kidHex, keyHex) ->
+            val keyBytes = hexToBytes(keyHex)
+            if (keyBytes != null && keyBytes.size == 16) {
+                out[kidHex.lowercase()] = keyBytes
+            }
+        }
+        return out
+    }
+
+    private fun hexToBytes(hex: String): ByteArray? {
+        val clean = hex.replace("-", "").trim()
+        if (clean.length != 32) return null
+        return runCatching {
+            ByteArray(16) { i ->
+                clean.substring(i * 2, i * 2 + 2).toInt(16).toByte()
+            }
+        }.getOrNull()
+    }
+
     private fun base64UrlToHex(b64Url: String): String {
         return runCatching {
             val bytes = Base64.decode(b64Url, Base64.URL_SAFE or Base64.NO_PADDING or Base64.NO_WRAP)
@@ -541,12 +599,18 @@ class PlaylistHttpServer(
             is StreamResolutionOutcome.Success -> {
                 val cfg = outcome.config
                 val base = computeBaseDirectoryUrl(cfg.streamUrl)
-                val freshSession = CachedSession(cfg, base, now)
+                val keyMap = extractClearKeyByteMap(cfg.clearKeyPayloadJson, channel)
+                val freshSession = CachedSession(
+                    config = cfg,
+                    upstreamBaseUrl = base,
+                    resolvedAtMs = now,
+                    clearKeys = keyMap,
+                    activeCookie = cfg.activeCookie,
+                )
                 sessionCache[channelIndex] = freshSession
                 freshSession
             }
             is StreamResolutionOutcome.AccessBlocked -> {
-                // Still build a fallback direct config so VLC/client sees the actual upstream status
                 val parsed = ClearKeyDrmHelper.extractEmbeddedParams(channel.url)
                 if (parsed.cleanUrl.isBlank()) return null
                 val fallbackConfig = ResolvedStreamConfig(
@@ -563,7 +627,14 @@ class PlaylistHttpServer(
                     requiresAutoRefresh = false,
                     sourceLabel = "Direct",
                 )
-                CachedSession(fallbackConfig, computeBaseDirectoryUrl(parsed.cleanUrl), now)
+                val keyMap = extractClearKeyByteMap(null, channel)
+                CachedSession(
+                    config = fallbackConfig,
+                    upstreamBaseUrl = computeBaseDirectoryUrl(parsed.cleanUrl),
+                    resolvedAtMs = now,
+                    clearKeys = keyMap,
+                    activeCookie = fallbackConfig.activeCookie,
+                )
             }
         }
     }
@@ -607,7 +678,7 @@ class PlaylistHttpServer(
             reqBuilder.header("Origin", StreamOkHttpFactory.SUNNXT_ORIGIN)
         }
 
-        val cookie = ClearKeyDrmHelper.normalizeCookie(cfg.activeCookie)
+        val cookie = ClearKeyDrmHelper.normalizeCookie(session.activeCookie)
         if (cookie.isNotBlank()) {
             reqBuilder.header("Cookie", cookie)
         }
@@ -621,6 +692,17 @@ class PlaylistHttpServer(
                 val reason = resp.message.ifBlank { "OK" }
                 val contentType = resp.header("Content-Type") ?: "application/octet-stream"
                 val finalUpstreamUrl = resp.request.url.toString()
+
+                // Merge any Set-Cookie returned by CDN into active session cookie for subsequent segments
+                val setCookies = resp.headers("Set-Cookie")
+                if (setCookies.isNotEmpty()) {
+                    val freshCookiePairs = setCookies
+                        .mapNotNull { raw -> ClearKeyDrmHelper.normalizeCookie(raw).takeIf { it.isNotBlank() } }
+                        .joinToString("; ")
+                    if (freshCookiePairs.isNotBlank()) {
+                        session.activeCookie = mergeCookieStrings(session.activeCookie, freshCookiePairs)
+                    }
+                }
 
                 // If upstream returned 403/401, evict cached session so caller or next retry resolves fresh tokens
                 if (code == 403 || code == 401) {
@@ -654,7 +736,17 @@ class PlaylistHttpServer(
                         return true
                     }
                     if (trimmed.startsWith("<MPD") || trimmed.contains("<MPD")) {
-                        val rewritten = rewriteDashManifest(rawText, finalUpstreamUrl, serverBaseUrl, channelIndex)
+                        val redirectedBase = computeBaseDirectoryUrl(finalUpstreamUrl)
+                        if (redirectedBase != session.upstreamBaseUrl) {
+                            sessionCache[channelIndex] = session.copy(upstreamBaseUrl = redirectedBase)
+                        }
+                        val rewritten = rewriteDashManifest(
+                            mpd = rawText,
+                            manifestUrl = finalUpstreamUrl,
+                            serverBaseUrl = serverBaseUrl,
+                            channelIndex = channelIndex,
+                            stripDrm = session.clearKeys.isNotEmpty(),
+                        )
                         sendTextResponse(
                             output = output,
                             code = code,
@@ -683,7 +775,13 @@ class PlaylistHttpServer(
                     if (redirectedBase != session.upstreamBaseUrl) {
                         sessionCache[channelIndex] = session.copy(upstreamBaseUrl = redirectedBase)
                     }
-                    val rewritten = rewriteDashManifest(rawMpd, finalUpstreamUrl, serverBaseUrl, channelIndex)
+                    val rewritten = rewriteDashManifest(
+                        mpd = rawMpd,
+                        manifestUrl = finalUpstreamUrl,
+                        serverBaseUrl = serverBaseUrl,
+                        channelIndex = channelIndex,
+                        stripDrm = session.clearKeys.isNotEmpty(),
+                    )
                     sendTextResponse(
                         output = output,
                         code = code,
@@ -698,6 +796,37 @@ class PlaylistHttpServer(
                 // Stream binary video/audio/key bytes directly to VLC / Web Browser
                 val body = resp.body
                 val contentLength = body?.contentLength() ?: -1L
+                val shouldDecryptMp4 = !headOnly &&
+                    code in 200..299 &&
+                    session.clearKeys.isNotEmpty() &&
+                    body != null &&
+                    (contentLength < 0L || contentLength <= MAX_DECRYPT_SEGMENT_BYTES)
+
+                if (shouldDecryptMp4 && body != null) {
+                    val rawBytes = body.bytes()
+                    val outBytes = if (Mp4CencDecryptor.looksLikeIsoBmff(rawBytes)) {
+                        Mp4CencDecryptor.processSegment(rawBytes, session.clearKeys, session.trackMap)
+                    } else {
+                        rawBytes
+                    }
+                    val headers = buildString {
+                        append("HTTP/1.1 $code $reason\r\n")
+                        append("Content-Type: $contentType\r\n")
+                        append("Content-Length: ${outBytes.size}\r\n")
+                        resp.header("Content-Range")?.let { append("Content-Range: $it\r\n") }
+                        resp.header("Accept-Ranges")?.let { append("Accept-Ranges: $it\r\n") }
+                        append("Access-Control-Allow-Origin: *\r\n")
+                        append("Access-Control-Expose-Headers: Content-Length, Content-Range, Content-Type\r\n")
+                        append("Connection: close\r\n\r\n")
+                    }
+                    output.write(headers.toByteArray(StandardCharsets.UTF_8))
+                    if (outBytes.isNotEmpty()) {
+                        output.write(outBytes)
+                    }
+                    output.flush()
+                    return true
+                }
+
                 val headers = buildString {
                     append("HTTP/1.1 $code $reason\r\n")
                     append("Content-Type: $contentType\r\n")
@@ -739,6 +868,20 @@ class PlaylistHttpServer(
         }
     }
 
+    private fun mergeCookieStrings(existing: String, incoming: String): String {
+        val map = LinkedHashMap<String, String>()
+        listOf(existing, incoming).forEach { str ->
+            str.split(';').forEach { part ->
+                val trimmed = part.trim()
+                val eq = trimmed.indexOf('=')
+                if (eq > 0) {
+                    map[trimmed.substring(0, eq).trim()] = trimmed.substring(eq + 1).trim()
+                }
+            }
+        }
+        return map.entries.joinToString("; ") { "${it.key}=${it.value}" }
+    }
+
     /**
      * Rewrites all segment, variant playlist, and URI="..." links inside an HLS .m3u8
      * so every subsequent VLC request flows through our local proxy with proper headers & cookies.
@@ -777,23 +920,67 @@ class PlaylistHttpServer(
     }
 
     /**
-     * Rewrites absolute <BaseURL> entries in a DASH .mpd so segments route via the local proxy.
+     * Rewrites DASH .mpd manifests so:
+     * 1. When ClearKey keys are known, `<ContentProtection>` tags are stripped so Web Browsers & VLC
+     *    play the server-decrypted fMP4 segments directly over plain HTTP without EME DRM restrictions.
+     * 2. `<BaseURL>` and absolute `media`/`initialization` URLs use `/p/<idx>/<b64BaseDir>/` path-based
+     *    proxying so relative DASH segment paths resolve cleanly per RFC 3986.
      */
     private fun rewriteDashManifest(
         mpd: String,
         manifestUrl: String,
         serverBaseUrl: String,
         channelIndex: Int,
+        stripDrm: Boolean,
     ): String {
-        val baseUrlRegex = Regex("""<BaseURL>([^<]+)</BaseURL>""")
-        val baseHttpUrl = manifestUrl.toHttpUrlOrNull()
-        return baseUrlRegex.replace(mpd) { match ->
-            val raw = match.groupValues[1].trim()
-            val resolved = baseHttpUrl?.resolve(raw)?.toString() ?: raw
-            val proxied = buildProxyUrl(serverBaseUrl, channelIndex, resolved)
-            "<BaseURL>${escapeXml(proxied)}</BaseURL>"
+        var result = if (stripDrm) {
+            Mp4CencDecryptor.stripContentProtectionFromMpd(mpd)
+        } else {
+            mpd
         }
+        val baseHttpUrl = manifestUrl.toHttpUrlOrNull()
+
+        // Rewrite <BaseURL ...>...</BaseURL> with path-prefix proxy ending in '/'
+        val baseUrlRegex = Regex("""<BaseURL([^>]*)>([^<]+)</BaseURL>""")
+        result = baseUrlRegex.replace(result) { match ->
+            val attrs = match.groupValues[1]
+            val raw = unescapeXml(match.groupValues[2].trim())
+            val resolved = baseHttpUrl?.resolve(raw)?.toString() ?: raw
+            val dirUrl = if (resolved.endsWith("/")) resolved else computeBaseDirectoryUrl(resolved)
+            val tailFile = if (resolved.endsWith("/")) "" else resolved.substringAfterLast('/')
+            val proxied = buildPathProxyPrefix(serverBaseUrl, channelIndex, dirUrl) + tailFile
+            "<BaseURL$attrs>${escapeXml(proxied)}</BaseURL>"
+        }
+
+        // Rewrite absolute URLs inside media="..." and initialization="..." attributes
+        val absAttrRegex = Regex("""\b(media|initialization)="(https?://[^"]+)"""")
+        result = absAttrRegex.replace(result) { match ->
+            val attrName = match.groupValues[1]
+            val rawUrl = unescapeXml(match.groupValues[2])
+            val lastSlash = rawUrl.lastIndexOf('/')
+            if (lastSlash > 8) {
+                val dirPart = rawUrl.substring(0, lastSlash + 1)
+                val fileTemplate = rawUrl.substring(lastSlash + 1)
+                val proxied = buildPathProxyPrefix(serverBaseUrl, channelIndex, dirPart) + fileTemplate
+                "$attrName=\"${escapeXml(proxied)}\""
+            } else {
+                match.value
+            }
+        }
+        return result
     }
+
+    private fun buildPathProxyPrefix(serverBaseUrl: String, channelIndex: Int, baseDirUrl: String): String {
+        val normalized = if (baseDirUrl.endsWith("/")) baseDirUrl else "$baseDirUrl/"
+        val encoded = Base64.encodeToString(
+            normalized.toByteArray(StandardCharsets.UTF_8),
+            Base64.URL_SAFE or Base64.NO_PADDING or Base64.NO_WRAP,
+        )
+        return "$serverBaseUrl/p/$channelIndex/$encoded/"
+    }
+
+    private fun unescapeXml(s: String): String =
+        s.replace("&amp;", "&").replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"")
 
     private fun buildM3uPlaylist(
         serverBaseUrl: String,
@@ -1049,5 +1236,6 @@ class PlaylistHttpServer(
 
     companion object {
         private const val SESSION_CACHE_TTL_MS = 300_000L // 5 minutes (refreshes before 6-min Jio token expiry)
+        private const val MAX_DECRYPT_SEGMENT_BYTES = 16L * 1024L * 1024L
     }
 }

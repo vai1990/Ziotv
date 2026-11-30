@@ -75,7 +75,8 @@
     <string name="server_step_2">Tap Start Web &amp; VLC Server above. To watch in a Web Browser, open the PlusTV Web App URL (http://IP:8080/) in Chrome or Edge on your PC.</string>
     <string name="server_step_3">To watch in PC VLC Media Player instead, open VLC, press Ctrl + N (Open Network Stream), and paste the VLC-Ready Playlist URL.</string>
     <string name="server_step_4">Click Play (and press Ctrl + L in VLC to view the channel list). Keep the PlusTV server running on your phone while streaming.</string>
-    <string name="server_drm_note">Note: Standard PC VLC plays proxied HLS/direct channels smoothly. Encrypted ClearKey DASH streams (e.g. JioTV) include #KODIPROP tags for Kodi InputStream Adaptive or play natively inside PlusTV.</string>
+    <string name="server_drm_note">ClearKey DASH streams (like JioTV) are decrypted on the fly by the local server so channels play directly inside Chrome, Edge, Safari, and PC VLC over your local Wi-Fi.</string>
+    <string name="server_open_browser">Open Web App in Browser</string>
     <string name="server_share_chooser">Share PlusTV Playlist URL</string>
     <string name="cd_refresh_ip">Refresh local IP and channel list</string>
     <string name="cd_copy_url">Copy URL</string>

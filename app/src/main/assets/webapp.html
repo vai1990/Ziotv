@@ -4,8 +4,8 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>PlusTV Web — Live TV Browser Player</title>
-  <script src="https://cdn.jsdelivr.net/npm/shaka-player@4.11.2/dist/shaka-player.compiled.min.js" defer></script>
-  <script src="https://cdn.jsdelivr.net/npm/hls.js@1.5.15/dist/hls.min.js" defer></script>
+  <script src="https://cdn.jsdelivr.net/npm/shaka-player@4.11.2/dist/shaka-player.compiled.min.js" onerror="this.onerror=null;this.src='https://unpkg.com/shaka-player@4.11.2/dist/shaka-player.compiled.min.js';"></script>
+  <script src="https://cdn.jsdelivr.net/npm/hls.js@1.5.15/dist/hls.min.js" onerror="this.onerror=null;this.src='https://unpkg.com/hls.js@1.5.15/dist/hls.min.js';"></script>
   <style>
     :root {
       --bg: #090c14;
@@ -637,7 +637,7 @@
 
           <div class="player-meta">
             <div class="now-playing">
-              <img id="npLogo" class="np-logo" src="" alt="" style="display:none;" />
+              <img id="npLogo" class="np-logo" src="" alt="" referrerpolicy="no-referrer" style="display:none;" />
               <div class="np-info">
                 <div id="npTitle" class="np-title">PlusTV Live Web Player</div>
                 <div class="np-sub">
@@ -874,10 +874,20 @@
         }
 
         const fullStreamUrl = new URL(data.streamUrl, window.location.origin).toString();
-        const clearKeys = data.clearKeys || {};
-        const hasClearKeys = Object.keys(clearKeys).length > 0;
-        npFormatBadge.textContent = (data.isDash ? "DASH" : "HLS") + (hasClearKeys ? " • DRM" : "");
+        const serverDecrypted = !!data.serverDecrypted;
+        const clearKeys = serverDecrypted ? {} : (data.clearKeys || {});
+        const needsBrowserEme = !serverDecrypted && Object.keys(clearKeys).length > 0;
+
+        npFormatBadge.textContent = (data.isDash ? "DASH" : "HLS") +
+          (serverDecrypted ? " • DIRECT" : (needsBrowserEme ? " • DRM" : ""));
         npCategory.textContent = (ch.cat || "Live TV") + (data.sourceLabel ? " • " + data.sourceLabel : "");
+
+        // Update URL query ?ch=<idx> for bookmarking/direct sharing
+        try {
+          const u = new URL(window.location.href);
+          u.searchParams.set("ch", String(ch.index));
+          window.history.replaceState(null, "", u.toString());
+        } catch (_) {}
 
         if (data.requiresAutoRefresh) {
           refreshTimer = setTimeout(() => {
@@ -887,8 +897,23 @@
           }, 330000);
         }
 
-        // Prefer Shaka Player for DASH, ClearKey DRM, or modern MSE playback
-        const useShaka = typeof shaka !== "undefined" && shaka.Player && shaka.Player.isBrowserSupported() && (data.isDash || hasClearKeys);
+        function startVideoPlayback() {
+          const p = videoEl.play();
+          if (p && typeof p.catch === "function") {
+            p.catch(() => {
+              // Browser autoplay policy blocked unmuted autoplay -> start muted and notify user
+              videoEl.muted = true;
+              videoEl.play().then(() => {
+                showToast("Playing muted — tap video volume to unmute");
+              }).catch(() => {
+                setOverlay("error", "Tap Play to Start " + ch.name, "Your browser blocked automatic playback. Click Retry / Play below.");
+              });
+            });
+          }
+        }
+
+        // Prefer Shaka Player for DASH streams (server-decrypted streams need NO browser EME!)
+        const useShaka = typeof shaka !== "undefined" && shaka.Player && shaka.Player.isBrowserSupported() && (data.isDash || needsBrowserEme);
 
         if (useShaka) {
           shaka.polyfill.installAll();
@@ -898,25 +923,28 @@
 
           const cfg = {
             streaming: {
-              bufferingGoal: 18,
+              bufferingGoal: 16,
               rebufferingGoal: 2,
-              retryParameters: { maxAttempts: 4, baseDelay: 800, backoffFactor: 2 },
+              retryParameters: { maxAttempts: 4, baseDelay: 700, backoffFactor: 2 },
+            },
+            manifest: {
+              retryParameters: { maxAttempts: 3, baseDelay: 600, backoffFactor: 2 },
             },
           };
-          if (hasClearKeys) {
+          if (needsBrowserEme) {
             cfg.drm = { clearKeys: clearKeys };
           }
           player.configure(cfg);
 
           player.addEventListener("error", (ev) => {
             const err = ev.detail || {};
-            handlePlaybackError(ch, err.message || ("Shaka error code " + err.code), hasClearKeys);
+            handlePlaybackError(ch, err.message || ("Shaka error code " + err.code), needsBrowserEme);
           });
 
           await player.load(fullStreamUrl);
           populateShakaTracks(player);
           setOverlay("hidden");
-          videoEl.play().catch(() => {});
+          startVideoPlayback();
           return;
         }
 
@@ -932,7 +960,7 @@
           hls.attachMedia(videoEl);
           hls.on(Hls.Events.MANIFEST_PARSED, () => {
             setOverlay("hidden");
-            videoEl.play().catch(() => {});
+            startVideoPlayback();
             if (hls.levels && hls.levels.length > 1) {
               qualitySelect.innerHTML = '<option value="-1">Quality: Auto</option>' +
                 hls.levels.map((lv, i) => `<option value="${i}">${lv.height ? lv.height + "p" : "Level " + (i + 1)}</option>`).join("");
@@ -941,7 +969,13 @@
           });
           hls.on(Hls.Events.ERROR, (_, errData) => {
             if (errData && errData.fatal) {
-              handlePlaybackError(ch, errData.details || "HLS stream error", false);
+              if (errData.type === Hls.ErrorTypes.NETWORK_ERROR) {
+                hls.startLoad();
+              } else if (errData.type === Hls.ErrorTypes.MEDIA_ERROR) {
+                hls.recoverMediaError();
+              } else {
+                handlePlaybackError(ch, errData.details || "HLS stream error", false);
+              }
             }
           });
           return;
@@ -951,13 +985,13 @@
         videoEl.src = fullStreamUrl;
         videoEl.onloadedmetadata = () => {
           setOverlay("hidden");
-          videoEl.play().catch(() => {});
+          startVideoPlayback();
         };
         videoEl.onerror = () => {
-          handlePlaybackError(ch, "Browser could not decode this stream format.", hasClearKeys);
+          handlePlaybackError(ch, "Browser could not decode this stream format.", needsBrowserEme);
         };
       } catch (err) {
-        handlePlaybackError(ch, err && err.message ? err.message : String(err), ch.hasDrm);
+        handlePlaybackError(ch, err && err.message ? err.message : String(err), false);
       }
     }
 
@@ -1020,12 +1054,12 @@
         row.className = "ch-item" + (isActive ? " active" : "");
 
         const logoNode = ch.logo
-          ? `<img class="ch-logo" src="${ch.logo.replace(/"/g, "&quot;")}" alt="" loading="lazy" onerror="this.outerHTML='<div class=\\'ch-logo-fallback\\'>${monogram(ch.name)}</div>'" />`
+          ? `<img class="ch-logo" src="${ch.logo.replace(/"/g, "&quot;")}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.outerHTML='<div class=\\'ch-logo-fallback\\'>${monogram(ch.name)}</div>'" />`
           : `<div class="ch-logo-fallback">${monogram(ch.name)}</div>`;
 
         const techBadge = ch.vlcReady
           ? '<span class="badge hls">HLS</span>'
-          : '<span class="badge drm">DASH/DRM</span>';
+          : '<span class="badge src">DASH</span>';
 
         row.innerHTML = `
           ${logoNode}
@@ -1079,6 +1113,15 @@
         allM3uCode.textContent = `${base}/playlist.m3u`;
         renderCategories();
         renderChannelList();
+
+        // Auto-play requested ?ch=<idx> channel directly if present in URL
+        const params = new URLSearchParams(window.location.search);
+        const requestedCh = params.get("ch");
+        if (requestedCh !== null && !activeChannel) {
+          const targetIdx = parseInt(requestedCh, 10);
+          const match = channels.find(c => c.index === targetIdx);
+          if (match) playChannel(match, false);
+        }
       } catch (err) {
         channelCountPill.textContent = "Offline";
         showToast("Could not load channels from PlusTV server");

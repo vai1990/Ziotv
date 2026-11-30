@@ -7,6 +7,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color as AndroidColor
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -49,6 +50,7 @@ import androidx.compose.material.icons.filled.Computer
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Dns
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.OpenInBrowser
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.PlaylistPlay
 import androidx.compose.material.icons.filled.Refresh
@@ -195,6 +197,12 @@ private fun ServerDashboardScreen(
         context.startActivity(Intent.createChooser(sendIntent, shareChooserTitle))
     }
 
+    fun openInBrowser(url: String) {
+        runCatching {
+            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+        }
+    }
+
     Scaffold(
         modifier = Modifier.fillMaxSize(),
         containerColor = ObsidianBg,
@@ -308,6 +316,7 @@ private fun ServerDashboardScreen(
                                     state.dashboardUrl,
                                 )
                             },
+                            onOpenBrowser = { openInBrowser(state.dashboardUrl) },
                         )
 
                         PlaylistUrlCard(
@@ -591,6 +600,7 @@ private fun PlaylistUrlCard(
     shareTag: String,
     onCopy: () -> Unit,
     onShare: () -> Unit,
+    onOpenBrowser: (() -> Unit)? = null,
 ) {
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -648,6 +658,32 @@ private fun PlaylistUrlCard(
                     color = BroadcastCyan,
                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp),
                 )
+            }
+
+            if (onOpenBrowser != null) {
+                Button(
+                    onClick = onOpenBrowser,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .testTag("open_web_app_browser_button"),
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = ElectricCrimson,
+                        contentColor = Color.White,
+                    ),
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.OpenInBrowser,
+                        contentDescription = stringResource(R.string.server_open_browser),
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = stringResource(R.string.server_open_browser),
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                    )
+                }
             }
 
             Row(
