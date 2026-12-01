@@ -4,6 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>PlusTV Web — Live TV Browser Player</title>
+  <script src="https://cdn.jsdelivr.net/npm/dashjs@4.7.4/dist/dash.all.min.js" onerror="this.onerror=null;this.src='https://unpkg.com/dashjs@4.7.4/dist/dash.all.min.js';"></script>
   <script src="https://cdn.jsdelivr.net/npm/shaka-player@4.11.2/dist/shaka-player.compiled.min.js" onerror="this.onerror=null;this.src='https://unpkg.com/shaka-player@4.11.2/dist/shaka-player.compiled.min.js';"></script>
   <script src="https://cdn.jsdelivr.net/npm/hls.js@1.5.15/dist/hls.min.js" onerror="this.onerror=null;this.src='https://unpkg.com/hls.js@1.5.15/dist/hls.min.js';"></script>
   <style>
@@ -714,9 +715,15 @@
     let onlyHls = false;
     let favoriteIds = new Set();
 
+    let dashPlayer = null;
     let shakaPlayer = null;
     let hlsInstance = null;
     let refreshTimer = null;
+    let playSessionId = 0;
+
+    if (typeof shaka !== "undefined" && shaka.polyfill && typeof shaka.polyfill.installAll === "function") {
+      try { shaka.polyfill.installAll(); } catch (_) {}
+    }
 
     const videoEl = document.getElementById("videoPlayer");
     const stageOverlay = document.getElementById("stageOverlay");
@@ -810,6 +817,12 @@
       }
       qualitySelect.style.display = "none";
       audioSelect.style.display = "none";
+      videoEl.onloadedmetadata = null;
+      videoEl.onerror = null;
+      if (dashPlayer) {
+        try { dashPlayer.reset(); } catch (_) {}
+        dashPlayer = null;
+      }
       if (hlsInstance) {
         try { hlsInstance.destroy(); } catch (_) {}
         hlsInstance = null;
@@ -821,6 +834,33 @@
       videoEl.pause();
       videoEl.removeAttribute("src");
       videoEl.load();
+    }
+
+    function populateDashTracks(player) {
+      try {
+        const bitrates = player.getBitrateInfoListFor("video") || [];
+        if (bitrates.length > 1) {
+          qualitySelect.innerHTML = '<option value="auto">Quality: Auto</option>' +
+            bitrates.map((b, i) => {
+              const label = b.height ? `${b.height}p` : (b.bitrate ? `${Math.round(b.bitrate / 1000)} kbps` : `Level ${i + 1}`);
+              return `<option value="${b.qualityIndex !== undefined ? b.qualityIndex : i}">${label}</option>`;
+            }).join("");
+          qualitySelect.style.display = "inline-block";
+        } else {
+          qualitySelect.style.display = "none";
+        }
+
+        const audioTracks = player.getTracksFor("audio") || [];
+        if (audioTracks.length > 1) {
+          audioSelect.innerHTML = audioTracks.map((t, i) => {
+            const label = (t.lang && t.lang !== "und") ? t.lang.toUpperCase() : `Track ${i + 1}`;
+            return `<option value="${i}">Audio: ${escapeHtml(label)}</option>`;
+          }).join("");
+          audioSelect.style.display = "inline-block";
+        } else {
+          audioSelect.style.display = "none";
+        }
+      } catch (_) {}
     }
 
     function populateShakaTracks(player) {
@@ -845,8 +885,9 @@
       } catch (_) {}
     }
 
-    async function playChannel(ch, forceRefresh = false) {
+    async function playChannel(ch, forceRefresh = false, engineOverride = null) {
       if (!ch) return;
+      const sessionId = ++playSessionId;
       activeChannel = ch;
       renderChannelList();
 
@@ -864,11 +905,14 @@
       }
 
       await destroyActivePlayer();
+      if (sessionId !== playSessionId) return;
+
       setOverlay("loading", "Tuning " + ch.name + "…", "Resolving live stream URL, cookies & DRM keys via PlusTV Android server…");
 
       try {
         const res = await fetch(`/api/resolve?id=${ch.index}${forceRefresh ? "&refresh=1" : ""}`, { cache: "no-store" });
         const data = await res.json();
+        if (sessionId !== playSessionId) return;
         if (!res.ok || !data.ok) {
           throw new Error(data.error || "Unable to resolve channel stream");
         }
@@ -891,16 +935,18 @@
 
         if (data.requiresAutoRefresh) {
           refreshTimer = setTimeout(() => {
-            if (activeChannel && activeChannel.index === ch.index) {
+            if (activeChannel && activeChannel.index === ch.index && sessionId === playSessionId) {
               playChannel(ch, true);
             }
           }, 330000);
         }
 
         function startVideoPlayback() {
+          if (sessionId !== playSessionId) return;
           const p = videoEl.play();
           if (p && typeof p.catch === "function") {
             p.catch(() => {
+              if (sessionId !== playSessionId) return;
               // Browser autoplay policy blocked unmuted autoplay -> start muted and notify user
               videoEl.muted = true;
               videoEl.play().then(() => {
@@ -912,13 +958,76 @@
           }
         }
 
-        // Prefer Shaka Player for DASH streams (server-decrypted streams need NO browser EME!)
-        const useShaka = typeof shaka !== "undefined" && shaka.Player && shaka.Player.isBrowserSupported() && (data.isDash || needsBrowserEme);
+        const hasMse = typeof window.MediaSource !== "undefined" || typeof window.ManagedMediaSource !== "undefined";
+        const canDashJs = hasMse && typeof dashjs !== "undefined" && typeof dashjs.MediaPlayer === "function";
+        const canShaka = typeof shaka !== "undefined" && shaka.Player && shaka.Player.isBrowserSupported();
 
-        if (useShaka) {
-          shaka.polyfill.installAll();
+        // 1) DASH playback: prefer dash.js on plain HTTP (requires MSE only, never fails Chrome's HTTP EME check!)
+        if (data.isDash && !needsBrowserEme && canDashJs && engineOverride !== "shaka") {
+          const player = dashjs.MediaPlayer().create();
+          dashPlayer = player;
+          player.updateSettings({
+            debug: { logLevel: dashjs.Debug ? dashjs.Debug.LOG_LEVEL_NONE : 0 },
+            streaming: {
+              fastSwitchEnabled: true,
+              lowLatencyEnabled: false,
+              delay: { liveDelayFragmentCount: 3 },
+              retryAttempts: { MPD: 3, MediaSegment: 4, InitializationSegment: 4 },
+              retryIntervals: { MPD: 700, MediaSegment: 700, InitializationSegment: 700 },
+              utcSynchronization: { enabled: true, useManifestDateHeaderTimeSource: true },
+              gaps: { jumpGaps: true, jumpLargeGaps: true, smallGapLimit: 1.5 },
+            },
+          });
+
+          let started = false;
+          let handledError = false;
+          const onReady = () => {
+            if (sessionId !== playSessionId) return;
+            if (!started) {
+              started = true;
+              setOverlay("hidden");
+              startVideoPlayback();
+            }
+            populateDashTracks(player);
+          };
+
+          player.on(dashjs.MediaPlayer.events.STREAM_INITIALIZED, onReady);
+          player.on(dashjs.MediaPlayer.events.CAN_PLAY, onReady);
+          player.on(dashjs.MediaPlayer.events.PLAYBACK_PLAYING, () => {
+            if (sessionId !== playSessionId) return;
+            started = true;
+            setOverlay("hidden");
+          });
+          player.on(dashjs.MediaPlayer.events.ERROR, (ev) => {
+            if (sessionId !== playSessionId || handledError) return;
+            handledError = true;
+            const errObj = (ev && ev.error) ? ev.error : ev;
+            const msg = (errObj && (errObj.message || errObj.code))
+              ? `dash.js (${errObj.code || "err"}): ${errObj.message || "stream error"}`
+              : "DASH stream playback error";
+            if (!started && canShaka) {
+              playChannel(ch, forceRefresh, "shaka");
+              return;
+            }
+            if (!forceRefresh) {
+              playChannel(ch, true, null);
+              return;
+            }
+            handlePlaybackError(ch, msg, false);
+          });
+
+          player.initialize(videoEl, fullStreamUrl, true);
+          return;
+        }
+
+        // 2) Shaka Player (fallback for DASH, or when browser EME ClearKey is required)
+        if ((data.isDash || needsBrowserEme) && canShaka) {
           const player = new shaka.Player();
           await player.attach(videoEl);
+          if (sessionId !== playSessionId) {
+            try { await player.destroy(); } catch (_) {}
+            return;
+          }
           shakaPlayer = player;
 
           const cfg = {
@@ -937,28 +1046,49 @@
           player.configure(cfg);
 
           player.addEventListener("error", (ev) => {
+            if (sessionId !== playSessionId) return;
             const err = ev.detail || {};
+            if (!forceRefresh && (err.code === 1001 || err.code === 1002)) {
+              playChannel(ch, true, engineOverride);
+              return;
+            }
             handlePlaybackError(ch, err.message || ("Shaka error code " + err.code), needsBrowserEme);
           });
 
           await player.load(fullStreamUrl);
+          if (sessionId !== playSessionId) return;
           populateShakaTracks(player);
           setOverlay("hidden");
           startVideoPlayback();
           return;
         }
 
-        // HLS.js for HLS streams on Chrome/Edge/Firefox
-        if (!data.isDash && typeof Hls !== "undefined" && Hls.isSupported()) {
+        if (data.isDash) {
+          const reason = !hasMse
+            ? "This browser does not support MediaSource (MSE) for DASH playback. Please use Chrome, Edge, or Firefox, or open in VLC."
+            : "DASH player library could not load (check PC internet access for CDN scripts), or browser blocked playback.";
+          handlePlaybackError(ch, reason, needsBrowserEme);
+          return;
+        }
+
+        // 3) HLS.js for HLS streams on Chrome/Edge/Firefox
+        if (typeof Hls !== "undefined" && Hls.isSupported()) {
           const hls = new Hls({
             enableWorker: true,
-            lowLatencyMode: true,
+            lowLatencyMode: false,
             maxBufferLength: 24,
+            manifestLoadingMaxRetry: 3,
+            levelLoadingMaxRetry: 3,
+            fragLoadingMaxRetry: 4,
           });
           hlsInstance = hls;
+          let netRetries = 0;
+          let mediaRetries = 0;
+
           hls.loadSource(fullStreamUrl);
           hls.attachMedia(videoEl);
           hls.on(Hls.Events.MANIFEST_PARSED, () => {
+            if (sessionId !== playSessionId) return;
             setOverlay("hidden");
             startVideoPlayback();
             if (hls.levels && hls.levels.length > 1) {
@@ -968,29 +1098,41 @@
             }
           });
           hls.on(Hls.Events.ERROR, (_, errData) => {
-            if (errData && errData.fatal) {
-              if (errData.type === Hls.ErrorTypes.NETWORK_ERROR) {
-                hls.startLoad();
-              } else if (errData.type === Hls.ErrorTypes.MEDIA_ERROR) {
-                hls.recoverMediaError();
-              } else {
-                handlePlaybackError(ch, errData.details || "HLS stream error", false);
-              }
+            if (sessionId !== playSessionId || !errData || !errData.fatal) return;
+            if (errData.type === Hls.ErrorTypes.NETWORK_ERROR && netRetries < 2) {
+              netRetries++;
+              hls.startLoad();
+              return;
             }
+            if (errData.type === Hls.ErrorTypes.MEDIA_ERROR && mediaRetries < 2) {
+              mediaRetries++;
+              hls.recoverMediaError();
+              return;
+            }
+            if (!forceRefresh && errData.type === Hls.ErrorTypes.NETWORK_ERROR) {
+              playChannel(ch, true);
+              return;
+            }
+            const httpCode = errData.response && errData.response.code ? ` (HTTP ${errData.response.code})` : "";
+            handlePlaybackError(ch, `HLS ${errData.details || "stream error"}${httpCode}`, false);
           });
           return;
         }
 
-        // Native Safari / browser playback fallback
+        // 4) Native Safari / browser HLS playback fallback
         videoEl.src = fullStreamUrl;
         videoEl.onloadedmetadata = () => {
+          if (sessionId !== playSessionId) return;
           setOverlay("hidden");
           startVideoPlayback();
         };
         videoEl.onerror = () => {
-          handlePlaybackError(ch, "Browser could not decode this stream format.", needsBrowserEme);
+          if (sessionId !== playSessionId) return;
+          const code = videoEl.error ? ` (media error ${videoEl.error.code})` : "";
+          handlePlaybackError(ch, "Browser could not decode this stream format" + code + ".", needsBrowserEme);
         };
       } catch (err) {
+        if (sessionId !== playSessionId) return;
         handlePlaybackError(ch, err && err.message ? err.message : String(err), false);
       }
     }
@@ -1002,7 +1144,7 @@
           `To play ClearKey channels in PC Chrome:<br/>` +
           `1) Open <code>chrome://flags/#unsafely-treat-insecure-origin-as-secure</code><br/>` +
           `2) Enable it &amp; add <code>${window.location.origin}</code>, then relaunch Chrome.<br/>` +
-          `<em>(All HLS / non-DRM channels play immediately without changing any flag!)</em>`;
+          `<em>(All HLS &amp; server-decrypted channels play immediately without changing any flag!)</em>`;
       }
       setOverlay("error", "Playback Interrupted — " + ch.name, message, drmTip);
     }
@@ -1130,7 +1272,14 @@
 
     qualitySelect.addEventListener("change", () => {
       const val = qualitySelect.value;
-      if (shakaPlayer) {
+      if (dashPlayer) {
+        if (val === "auto") {
+          dashPlayer.updateSettings({ streaming: { abr: { autoSwitchBitrate: { video: true } } } });
+        } else {
+          dashPlayer.updateSettings({ streaming: { abr: { autoSwitchBitrate: { video: false } } } });
+          dashPlayer.setQualityFor("video", parseInt(val, 10), true);
+        }
+      } else if (shakaPlayer) {
         if (val === "auto") {
           shakaPlayer.configure({ abr: { enabled: true } });
         } else {
@@ -1147,7 +1296,11 @@
     });
 
     audioSelect.addEventListener("change", () => {
-      if (shakaPlayer) {
+      if (dashPlayer) {
+        const tracks = dashPlayer.getTracksFor("audio") || [];
+        const picked = tracks[parseInt(audioSelect.value, 10)];
+        if (picked) dashPlayer.setCurrentTrack(picked);
+      } else if (shakaPlayer) {
         shakaPlayer.selectAudioLanguage(audioSelect.value);
       }
     });

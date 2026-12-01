@@ -33,6 +33,10 @@ import java.net.Socket
 import java.net.URLDecoder
 import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.TimeZone
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 
@@ -72,8 +76,10 @@ class PlaylistHttpServer(
         val config: ResolvedStreamConfig,
         val upstreamBaseUrl: String,
         val resolvedAtMs: Long,
+        val isDashSession: Boolean = false,
+        val manifestQueryToken: String = "",
         val clearKeys: Map<String, ByteArray> = emptyMap(),
-        val trackMap: ConcurrentHashMap<Int, TrackEncryptionInfo> = ConcurrentHashMap(),
+        val trackMap: ConcurrentHashMap<String, TrackEncryptionInfo> = ConcurrentHashMap(),
         @Volatile var activeCookie: String = config.activeCookie,
     )
 
@@ -411,8 +417,9 @@ class PlaylistHttpServer(
             session.config.streamUrl
         } else {
             val suffix = if (rawQuery.isNotBlank()) "$subPath?$rawQuery" else subPath
-            session.upstreamBaseUrl.toHttpUrlOrNull()?.resolve(suffix)?.toString()
+            val resolved = session.upstreamBaseUrl.toHttpUrlOrNull()?.resolve(suffix)?.toString()
                 ?: "${session.upstreamBaseUrl}$suffix"
+            appendSessionQueryTokenIfNeeded(resolved, session.manifestQueryToken)
         }
 
         val refreshedOk = proxyUpstream(
@@ -461,11 +468,12 @@ class PlaylistHttpServer(
             sendTextResponse(output, 502, "Bad Gateway", "text/plain", "Session unavailable")
             return
         }
+        val effectiveUrl = appendSessionQueryTokenIfNeeded(upstreamUrl, session.manifestQueryToken)
         proxyUpstream(
             output = output,
             channelIndex = channelIndex,
             session = session,
-            upstreamUrl = upstreamUrl,
+            upstreamUrl = effectiveUrl,
             serverBaseUrl = serverBaseUrl,
             clientRange = clientRange,
             headOnly = headOnly,
@@ -493,12 +501,15 @@ class PlaylistHttpServer(
         }
 
         val cfg = session.config
-        val isDash = cfg.mimeType == MimeTypes.APPLICATION_MPD ||
+        val isDash = session.isDashSession ||
+            cfg.mimeType == MimeTypes.APPLICATION_MPD ||
             cfg.streamUrl.substringBefore('?').endsWith(".mpd", ignoreCase = true)
         val ext = if (isDash) "index.mpd" else "index.m3u8"
         val clearKeysObj = JSONObject()
-        extractClearKeyHexPairs(cfg.clearKeyPayloadJson, channel).forEach { (kidHex, keyHex) ->
-            clearKeysObj.put(kidHex, keyHex)
+        if (isDash) {
+            extractClearKeyHexPairs(cfg.clearKeyPayloadJson, channel).forEach { (kidHex, keyHex) ->
+                clearKeysObj.put(kidHex, keyHex)
+            }
         }
 
         val payload = JSONObject()
@@ -508,7 +519,7 @@ class PlaylistHttpServer(
             .put("streamUrl", "/stream/$channelIndex/$ext")
             .put("mimeType", cfg.mimeType)
             .put("isDash", isDash)
-            .put("serverDecrypted", session.clearKeys.isNotEmpty())
+            .put("serverDecrypted", isDash && session.clearKeys.isNotEmpty())
             .put("clearKeys", clearKeysObj)
             .put("licenseUrl", cfg.licenseUrl)
             .put("requiresAutoRefresh", cfg.requiresAutoRefresh)
@@ -599,11 +610,16 @@ class PlaylistHttpServer(
             is StreamResolutionOutcome.Success -> {
                 val cfg = outcome.config
                 val base = computeBaseDirectoryUrl(cfg.streamUrl)
-                val keyMap = extractClearKeyByteMap(cfg.clearKeyPayloadJson, channel)
+                val isDash = cfg.mimeType == MimeTypes.APPLICATION_MPD ||
+                    cfg.streamUrl.substringBefore('?').endsWith(".mpd", ignoreCase = true)
+                val keyMap = if (isDash) extractClearKeyByteMap(cfg.clearKeyPayloadJson, channel) else emptyMap()
+                val queryToken = extractSessionQueryToken(cfg.streamUrl)
                 val freshSession = CachedSession(
                     config = cfg,
                     upstreamBaseUrl = base,
                     resolvedAtMs = now,
+                    isDashSession = isDash,
+                    manifestQueryToken = queryToken,
                     clearKeys = keyMap,
                     activeCookie = cfg.activeCookie,
                 )
@@ -613,10 +629,13 @@ class PlaylistHttpServer(
             is StreamResolutionOutcome.AccessBlocked -> {
                 val parsed = ClearKeyDrmHelper.extractEmbeddedParams(channel.url)
                 if (parsed.cleanUrl.isBlank()) return null
+                val mime = resolver.detectStreamMimeType(parsed.cleanUrl)
+                val isDash = mime == MimeTypes.APPLICATION_MPD ||
+                    parsed.cleanUrl.substringBefore('?').endsWith(".mpd", ignoreCase = true)
                 val fallbackConfig = ResolvedStreamConfig(
                     streamUrl = parsed.cleanUrl,
                     annotatedUrl = channel.url,
-                    mimeType = resolver.detectStreamMimeType(parsed.cleanUrl),
+                    mimeType = mime,
                     activeCookie = channel.cookie.ifBlank { parsed.embeddedCookie },
                     customUserAgent = channel.userAgent.ifBlank { StreamOkHttpFactory.TIVIMATE_USER_AGENT },
                     customReferer = channel.referer,
@@ -627,16 +646,40 @@ class PlaylistHttpServer(
                     requiresAutoRefresh = false,
                     sourceLabel = "Direct",
                 )
-                val keyMap = extractClearKeyByteMap(null, channel)
+                val keyMap = if (isDash) extractClearKeyByteMap(null, channel) else emptyMap()
                 CachedSession(
                     config = fallbackConfig,
                     upstreamBaseUrl = computeBaseDirectoryUrl(parsed.cleanUrl),
                     resolvedAtMs = now,
+                    isDashSession = isDash,
+                    manifestQueryToken = extractSessionQueryToken(parsed.cleanUrl),
                     clearKeys = keyMap,
                     activeCookie = fallbackConfig.activeCookie,
                 )
             }
         }
+    }
+
+    private fun extractSessionQueryToken(url: String): String {
+        val query = url.substringAfter('?', "")
+        if (query.isBlank()) return ""
+        return if (query.contains("__hdnea__", ignoreCase = true) ||
+            query.contains("hdntl", ignoreCase = true) ||
+            query.contains("token=", ignoreCase = true)
+        ) {
+            query
+        } else {
+            ""
+        }
+    }
+
+    private fun appendSessionQueryTokenIfNeeded(url: String, queryToken: String): String {
+        if (queryToken.isBlank()) return url
+        if (url.contains("__hdnea__", ignoreCase = true) || url.contains("hdntl", ignoreCase = true)) {
+            return url
+        }
+        val sep = if (url.contains('?')) "&" else "?"
+        return "$url$sep$queryToken"
     }
 
     private fun proxyUpstream(
@@ -737,8 +780,12 @@ class PlaylistHttpServer(
                     }
                     if (trimmed.startsWith("<MPD") || trimmed.contains("<MPD")) {
                         val redirectedBase = computeBaseDirectoryUrl(finalUpstreamUrl)
-                        if (redirectedBase != session.upstreamBaseUrl) {
-                            sessionCache[channelIndex] = session.copy(upstreamBaseUrl = redirectedBase)
+                        val redirectedToken = extractSessionQueryToken(finalUpstreamUrl).ifBlank { session.manifestQueryToken }
+                        if (redirectedBase != session.upstreamBaseUrl || redirectedToken != session.manifestQueryToken) {
+                            sessionCache[channelIndex] = session.copy(
+                                upstreamBaseUrl = redirectedBase,
+                                manifestQueryToken = redirectedToken,
+                            )
                         }
                         val rewritten = rewriteDashManifest(
                             mpd = rawText,
@@ -770,10 +817,14 @@ class PlaylistHttpServer(
 
                 if (code in 200..299 && isMpdByMeta) {
                     val rawMpd = resp.body?.string().orEmpty()
-                    // Keep session base directory synced with any final CDN redirect so relative DASH segments resolve cleanly
+                    // Keep session base directory & token synced with any final CDN redirect so relative DASH segments resolve cleanly
                     val redirectedBase = computeBaseDirectoryUrl(finalUpstreamUrl)
-                    if (redirectedBase != session.upstreamBaseUrl) {
-                        sessionCache[channelIndex] = session.copy(upstreamBaseUrl = redirectedBase)
+                    val redirectedToken = extractSessionQueryToken(finalUpstreamUrl).ifBlank { session.manifestQueryToken }
+                    if (redirectedBase != session.upstreamBaseUrl || redirectedToken != session.manifestQueryToken) {
+                        sessionCache[channelIndex] = session.copy(
+                            upstreamBaseUrl = redirectedBase,
+                            manifestQueryToken = redirectedToken,
+                        )
                     }
                     val rewritten = rewriteDashManifest(
                         mpd = rawMpd,
@@ -798,14 +849,21 @@ class PlaylistHttpServer(
                 val contentLength = body?.contentLength() ?: -1L
                 val shouldDecryptMp4 = !headOnly &&
                     code in 200..299 &&
+                    session.isDashSession &&
                     session.clearKeys.isNotEmpty() &&
                     body != null &&
                     (contentLength < 0L || contentLength <= MAX_DECRYPT_SEGMENT_BYTES)
 
                 if (shouldDecryptMp4 && body != null) {
                     val rawBytes = body.bytes()
+                    val trackScope = Mp4CencDecryptor.deriveTrackScope(finalUpstreamUrl)
                     val outBytes = if (Mp4CencDecryptor.looksLikeIsoBmff(rawBytes)) {
-                        Mp4CencDecryptor.processSegment(rawBytes, session.clearKeys, session.trackMap)
+                        Mp4CencDecryptor.processSegment(
+                            rawBytes = rawBytes,
+                            clearKeys = session.clearKeys,
+                            trackMap = session.trackMap,
+                            trackScope = trackScope,
+                        )
                     } else {
                         rawBytes
                     }
@@ -813,6 +871,7 @@ class PlaylistHttpServer(
                         append("HTTP/1.1 $code $reason\r\n")
                         append("Content-Type: $contentType\r\n")
                         append("Content-Length: ${outBytes.size}\r\n")
+                        append("Cache-Control: no-store\r\n")
                         resp.header("Content-Range")?.let { append("Content-Range: $it\r\n") }
                         resp.header("Accept-Ranges")?.let { append("Accept-Ranges: $it\r\n") }
                         append("Access-Control-Allow-Origin: *\r\n")
@@ -833,6 +892,7 @@ class PlaylistHttpServer(
                     if (contentLength >= 0L) {
                         append("Content-Length: $contentLength\r\n")
                     }
+                    append("Cache-Control: no-store\r\n")
                     resp.header("Content-Range")?.let { append("Content-Range: $it\r\n") }
                     resp.header("Accept-Ranges")?.let { append("Accept-Ranges: $it\r\n") }
                     append("Access-Control-Allow-Origin: *\r\n")
@@ -938,6 +998,16 @@ class PlaylistHttpServer(
         } else {
             mpd
         }
+        // Replace external HTTP UTCTiming tags with direct server UTC ISO time so browsers never stall on CORS clock fetches
+        val utcIso = formatUtcIso8601()
+        val utcTimingRegex = Regex(
+            """<UTCTiming\b[^>]*schemeIdUri="urn:mpeg:dash:utc:http-[^"]*"[^>]*(?:/>|>.*?</UTCTiming>)""",
+            setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL),
+        )
+        result = utcTimingRegex.replace(
+            result,
+            """<UTCTiming schemeIdUri="urn:mpeg:dash:utc:direct:2014" value="$utcIso"/>""",
+        )
         val baseHttpUrl = manifestUrl.toHttpUrlOrNull()
 
         // Rewrite <BaseURL ...>...</BaseURL> with path-prefix proxy ending in '/'
@@ -1183,11 +1253,14 @@ class PlaylistHttpServer(
         extraHeaders: Map<String, String> = emptyMap(),
     ) {
         val bodyBytes = body.toByteArray(StandardCharsets.UTF_8)
+        val httpDate = formatHttpDate()
         val headers = buildString {
             append("HTTP/1.1 $code $reason\r\n")
+            append("Date: $httpDate\r\n")
             append("Content-Type: $contentType\r\n")
             append("Content-Length: ${bodyBytes.size}\r\n")
             append("Access-Control-Allow-Origin: *\r\n")
+            append("Access-Control-Expose-Headers: Date, Content-Length, Content-Type\r\n")
             append("Cache-Control: no-cache\r\n")
             extraHeaders.forEach { (k, v) -> append("$k: $v\r\n") }
             append("Connection: close\r\n\r\n")
@@ -1197,6 +1270,18 @@ class PlaylistHttpServer(
             output.write(bodyBytes)
         }
         output.flush()
+    }
+
+    private fun formatUtcIso8601(): String {
+        val fmt = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US)
+        fmt.timeZone = TimeZone.getTimeZone("UTC")
+        return fmt.format(Date())
+    }
+
+    private fun formatHttpDate(): String {
+        val fmt = SimpleDateFormat("EEE, dd MMM yyyy HH:mm:ss 'GMT'", Locale.US)
+        fmt.timeZone = TimeZone.getTimeZone("GMT")
+        return fmt.format(Date())
     }
 
     private fun readAsciiLine(input: InputStream): String? {

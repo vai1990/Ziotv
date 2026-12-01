@@ -19,27 +19,39 @@ data class TrackEncryptionInfo(
     val constantIv: ByteArray?,
     val cryptByteBlock: Int,
     val skipByteBlock: Int,
+    val defaultSampleSize: Int = 0,
 )
 
 /**
  * Pure-Kotlin ISO BMFF (fMP4) ClearKey CENC / CBCS decryptor.
  *
- * Allows encrypted DASH streams whose ClearKey AES-128 keys are known to be decrypted on-the-fly
- * inside the local HTTP proxy, so ANY standard Web Browser (over plain LAN HTTP without EME)
- * and PC VLC Media Player can play channels directly.
- *
- * Strategy (zero byte-offset shifts):
- * - Init segment (`moov`): restores `encv`/`enca` sample entry 4CC to original `frma` codec
- *   (e.g. `avc1`, `hvc1`, `mp4a`) and replaces `sinf` & `pssh` boxes in-place with `free` boxes
- *   of identical length.
- * - Media segment (`moof` + `mdat`): parses `tfhd`, `trun`, and `senc` (or `saiz`/`saio`),
- *   decrypts each sample / subsample in-place inside `mdat` using hardware-accelerated
- *   `javax.crypto.Cipher`, and replaces `senc`/`saiz`/`saio`/`pssh` in-place with `free` boxes.
+ * Supports:
+ * - Standard ISO 23001-7 `senc`, `saiz`+`saio`, AND Broadpeak/Microsoft PIFF `uuid` (`a2394f52-...`) sample encryption boxes.
+ * - Scoped track metadata keys (`trackScope:trackId`) so separate DASH video/audio init segments that
+ *   both declare `trackId = 1` never overwrite each other's KID or IV size.
+ * - Automatic 8-byte vs 16-byte IV size boundary validation in `senc` even if a media segment arrives before init.
+ * - Zero byte-offset shifts (replaces `sinf`, `pssh`, `senc`, `saiz`, `saio`, PIFF `uuid` in-place with `free`).
  */
 object Mp4CencDecryptor {
 
     private val KNOWN_TOP_BOXES = setOf(
         "ftyp", "styp", "moov", "moof", "mdat", "sidx", "ssix", "emsg", "prft", "free", "skip", "meta",
+    )
+
+    // PIFF Sample Encryption UUID: a2394f52-5a9b-4f14-a244-6c427c648df4
+    private val PIFF_SENC_UUID = byteArrayOf(
+        0xa2.toByte(), 0x39, 0x4f, 0x52,
+        0x5a, 0x9b.toByte(), 0x4f, 0x14,
+        0xa2.toByte(), 0x44, 0x6c, 0x42,
+        0x7c, 0x64, 0x8d.toByte(), 0xf4.toByte(),
+    )
+
+    // PIFF PSSH UUID: d08a4f18-10f3-4a82-b6c8-32d8abc183d2
+    private val PIFF_PSSH_UUID = byteArrayOf(
+        0xd0.toByte(), 0x8a.toByte(), 0x4f, 0x18,
+        0x10, 0xf3.toByte(), 0x4a, 0x82.toByte(),
+        0xb6.toByte(), 0xc8.toByte(), 0x32, 0xd8.toByte(),
+        0xab.toByte(), 0xc1.toByte(), 0x83.toByte(), 0xd2.toByte(),
     )
 
     private data class BoxRange(
@@ -71,22 +83,37 @@ object Mp4CencDecryptor {
     }
 
     /**
-     * Strips `<ContentProtection ...>` tags from a DASH MPD manifest so browsers & VLC
-     * play the server-decrypted stream as standard unencrypted DASH.
+     * Strips `<ContentProtection ...>` tags from a DASH MPD manifest so browsers (`dash.js` / Shaka)
+     * and VLC play the server-decrypted stream as standard unencrypted DASH over plain HTTP.
      */
     fun stripContentProtectionFromMpd(mpd: String): String {
         var result = mpd
-        // Remove paired <ContentProtection ...>...</ContentProtection> (including namespace prefixes)
         result = result.replace(
             Regex("""<([a-zA-Z0-9_]+:)?ContentProtection\b[^>]*>[\s\S]*?</([a-zA-Z0-9_]+:)?ContentProtection>""", RegexOption.IGNORE_CASE),
             "",
         )
-        // Remove self-closing <ContentProtection .../>
         result = result.replace(
             Regex("""<([a-zA-Z0-9_]+:)?ContentProtection\b[^>]*/>""", RegexOption.IGNORE_CASE),
             "",
         )
         return result
+    }
+
+    /**
+     * Derives a stable per-representation scope key from a segment URL so video and audio
+     * representations that both use `trackId = 1` keep separate `TrackEncryptionInfo` entries.
+     */
+    fun deriveTrackScope(url: String): String {
+        val clean = url.substringBefore('?').substringBefore('#')
+        val withoutHost = clean.substringAfter("://").substringAfter('/', clean)
+        val dir = withoutHost.substringBeforeLast('/', "")
+        val file = withoutHost.substringAfterLast('/')
+        // Strip trailing numeric segment counters & extensions (e.g. video_1200_1732901.m4s -> video_1200)
+        val normalizedFile = file
+            .replace(Regex("""\.(m4s|mp4|cmfv|cmfa|dash|init|m4v|m4a)$""", RegexOption.IGNORE_CASE), "")
+            .replace(Regex("""([_\-/])(init|seg|chunk|frag)?\d+$""", RegexOption.IGNORE_CASE), "")
+            .replace(Regex("""\d{5,}$"""), "")
+        return "$dir/$normalizedFile".lowercase()
     }
 
     /**
@@ -96,7 +123,8 @@ object Mp4CencDecryptor {
     fun processSegment(
         rawBytes: ByteArray,
         clearKeys: Map<String, ByteArray>,
-        trackMap: ConcurrentHashMap<Int, TrackEncryptionInfo>,
+        trackMap: ConcurrentHashMap<String, TrackEncryptionInfo>,
+        trackScope: String = "",
     ): ByteArray {
         if (clearKeys.isEmpty() || !looksLikeIsoBmff(rawBytes)) return rawBytes
 
@@ -105,9 +133,10 @@ object Mp4CencDecryptor {
 
         for (box in topBoxes) {
             when (box.type) {
-                "moov" -> processMoov(data, box, trackMap)
-                "moof" -> processMoof(data, box, clearKeys, trackMap)
+                "moov" -> processMoov(data, box, trackMap, trackScope)
+                "moof" -> processMoof(data, box, clearKeys, trackMap, trackScope)
                 "pssh" -> overwriteBoxAsFree(data, box)
+                "uuid" -> if (matchesUuid(data, box, PIFF_PSSH_UUID)) overwriteBoxAsFree(data, box)
             }
         }
         return data
@@ -116,13 +145,31 @@ object Mp4CencDecryptor {
     private fun processMoov(
         data: ByteArray,
         moov: BoxRange,
-        trackMap: ConcurrentHashMap<Int, TrackEncryptionInfo>,
+        trackMap: ConcurrentHashMap<String, TrackEncryptionInfo>,
+        trackScope: String,
     ) {
         val children = listChildBoxes(data, moov.start + moov.headerSize, moov.end)
+        val trexDefaultSampleSizes = HashMap<Int, Int>()
+
+        // Parse mvex -> trex default_sample_size if present
+        children.firstOrNull { it.type == "mvex" }?.let { mvex ->
+            listChildBoxes(data, mvex.start + mvex.headerSize, mvex.end)
+                .filter { it.type == "trex" }
+                .forEach { trex ->
+                    val p = trex.start + trex.headerSize
+                    if (p + 20 <= trex.end) {
+                        val tid = readIntBE(data, p + 4)
+                        val defSize = readIntBE(data, p + 16)
+                        if (defSize > 0) trexDefaultSampleSizes[tid] = defSize
+                    }
+                }
+        }
+
         for (child in children) {
             when (child.type) {
                 "pssh" -> overwriteBoxAsFree(data, child)
-                "trak" -> processTrak(data, child, trackMap)
+                "uuid" -> if (matchesUuid(data, child, PIFF_PSSH_UUID)) overwriteBoxAsFree(data, child)
+                "trak" -> processTrak(data, child, trackMap, trackScope, trexDefaultSampleSizes)
             }
         }
     }
@@ -130,7 +177,9 @@ object Mp4CencDecryptor {
     private fun processTrak(
         data: ByteArray,
         trak: BoxRange,
-        trackMap: ConcurrentHashMap<Int, TrackEncryptionInfo>,
+        trackMap: ConcurrentHashMap<String, TrackEncryptionInfo>,
+        trackScope: String,
+        trexDefaultSampleSizes: Map<Int, Int>,
     ) {
         val children = listChildBoxes(data, trak.start + trak.headerSize, trak.end)
         var trackId = 0
@@ -149,7 +198,7 @@ object Mp4CencDecryptor {
                 val stbl = minfChildren.firstOrNull { it.type == "stbl" } ?: continue
                 val stblChildren = listChildBoxes(data, stbl.start + stbl.headerSize, stbl.end)
                 val stsd = stblChildren.firstOrNull { it.type == "stsd" } ?: continue
-                processStsd(data, stsd, trackId, trackMap)
+                processStsd(data, stsd, trackId, trackMap, trackScope, trexDefaultSampleSizes[trackId] ?: 0)
             }
         }
     }
@@ -166,9 +215,10 @@ object Mp4CencDecryptor {
         data: ByteArray,
         stsd: BoxRange,
         trackId: Int,
-        trackMap: ConcurrentHashMap<Int, TrackEncryptionInfo>,
+        trackMap: ConcurrentHashMap<String, TrackEncryptionInfo>,
+        trackScope: String,
+        trexDefaultSampleSize: Int,
     ) {
-        // FullBox: version(1) + flags(3) + entry_count(4)
         val entriesStart = stsd.start + stsd.headerSize + 8
         if (entriesStart >= stsd.end) return
 
@@ -196,7 +246,6 @@ object Mp4CencDecryptor {
                         }
                     }
                     "schm" -> {
-                        // FullBox: version(1) + flags(3) + scheme_type(4)
                         val p = sc.start + sc.headerSize + 4
                         if (p + 4 <= sc.end) {
                             schemeType = readFourCC(data, p)
@@ -206,26 +255,27 @@ object Mp4CencDecryptor {
                         val schiChildren = listChildBoxes(data, sc.start + sc.headerSize, sc.end)
                         val tenc = schiChildren.firstOrNull { it.type == "tenc" }
                         if (tenc != null) {
-                            parsedTenc = parseTenc(data, tenc, trackId, schemeType)
+                            parsedTenc = parseTenc(data, tenc, trackId, schemeType, trexDefaultSampleSize)
                         }
                     }
                 }
             }
 
             if (parsedTenc != null) {
-                val finalInfo = parsedTenc.copy(schemeType = schemeType)
-                trackMap[trackId] = finalInfo
-                if (trackId != 0 && !trackMap.containsKey(0)) {
-                    trackMap[0] = finalInfo
+                val finalInfo = parsedTenc.copy(schemeType = schemeType, defaultSampleSize = trexDefaultSampleSize)
+                if (trackScope.isNotBlank()) {
+                    trackMap["$trackScope:$trackId"] = finalInfo
+                }
+                trackMap["id:$trackId"] = finalInfo
+                if (!trackMap.containsKey("default")) {
+                    trackMap["default"] = finalInfo
                 }
             }
 
-            // Restore original codec FourCC (encv -> avc1/hvc1, enca -> mp4a/ec-3)
             if (originalFormat != null && originalFormat.length == 4) {
                 writeFourCC(data, entry.start + 4, originalFormat)
             }
 
-            // Neutralize sinf in-place without changing any box offsets
             overwriteBoxAsFree(data, sinf)
         }
     }
@@ -252,6 +302,7 @@ object Mp4CencDecryptor {
         tenc: BoxRange,
         trackId: Int,
         schemeType: String,
+        trexDefaultSampleSize: Int,
     ): TrackEncryptionInfo? {
         val p = tenc.start + tenc.headerSize
         if (p + 24 > tenc.end) return null
@@ -281,6 +332,7 @@ object Mp4CencDecryptor {
             constantIv = constantIv,
             cryptByteBlock = cryptBlock,
             skipByteBlock = skipBlock,
+            defaultSampleSize = trexDefaultSampleSize,
         )
     }
 
@@ -288,13 +340,15 @@ object Mp4CencDecryptor {
         data: ByteArray,
         moof: BoxRange,
         clearKeys: Map<String, ByteArray>,
-        trackMap: ConcurrentHashMap<Int, TrackEncryptionInfo>,
+        trackMap: ConcurrentHashMap<String, TrackEncryptionInfo>,
+        trackScope: String,
     ) {
         val children = listChildBoxes(data, moof.start + moof.headerSize, moof.end)
         for (child in children) {
             when (child.type) {
                 "pssh" -> overwriteBoxAsFree(data, child)
-                "traf" -> processTraf(data, moof, child, clearKeys, trackMap)
+                "uuid" -> if (matchesUuid(data, child, PIFF_PSSH_UUID)) overwriteBoxAsFree(data, child)
+                "traf" -> processTraf(data, moof, child, clearKeys, trackMap, trackScope)
             }
         }
     }
@@ -304,13 +358,14 @@ object Mp4CencDecryptor {
         moof: BoxRange,
         traf: BoxRange,
         clearKeys: Map<String, ByteArray>,
-        trackMap: ConcurrentHashMap<Int, TrackEncryptionInfo>,
+        trackMap: ConcurrentHashMap<String, TrackEncryptionInfo>,
+        trackScope: String,
     ) {
         val children = listChildBoxes(data, traf.start + traf.headerSize, traf.end)
 
         var trackId = 0
         var baseDataOffset = moof.start.toLong()
-        var defaultSampleSize = 0
+        var tfhdDefaultSampleSize = 0
 
         val tfhd = children.firstOrNull { it.type == "tfhd" }
         if (tfhd != null) {
@@ -329,24 +384,31 @@ object Mp4CencDecryptor {
                 if ((flags and 0x000002) != 0) cur += 4 // sample_description_index
                 if ((flags and 0x000008) != 0) cur += 4 // default_sample_duration
                 if ((flags and 0x000010) != 0 && cur + 4 <= tfhd.end) {
-                    defaultSampleSize = readIntBE(data, cur)
+                    tfhdDefaultSampleSize = readIntBE(data, cur)
                     cur += 4
                 }
             }
         }
 
-        val trackInfo = trackMap[trackId]
-            ?: trackMap.values.firstOrNull()
+        val trackInfo = (if (trackScope.isNotBlank()) trackMap["$trackScope:$trackId"] else null)
+            ?: trackMap["id:$trackId"]
+            ?: trackMap["default"]
             ?: TrackEncryptionInfo(
                 trackId = trackId,
                 schemeType = "cenc",
                 defaultIsProtected = 1,
-                defaultPerSampleIvSize = 8,
+                defaultPerSampleIvSize = 0, // Auto-detect 8 vs 16 from senc payload
                 defaultKidHex = "",
                 constantIv = null,
                 cryptByteBlock = 0,
                 skipByteBlock = 0,
             )
+
+        val effectiveDefaultSampleSize = if (tfhdDefaultSampleSize > 0) {
+            tfhdDefaultSampleSize
+        } else {
+            trackInfo.defaultSampleSize
+        }
 
         // Collect sample spans from all trun boxes in this traf
         val samples = mutableListOf<SampleSpan>()
@@ -377,7 +439,7 @@ object Mp4CencDecryptor {
                     cur += 4
                     v
                 } else {
-                    defaultSampleSize
+                    effectiveDefaultSampleSize
                 }
                 if (hasFlags) cur += 4
                 if (hasCto) cur += 4
@@ -390,13 +452,15 @@ object Mp4CencDecryptor {
             }
         }
 
-        // Parse encryption entries from senc (or fallback to saiz + saio)
+        // Parse encryption entries from senc, PIFF uuid senc, or saiz + saio
         val senc = children.firstOrNull { it.type == "senc" }
+        val piffSenc = children.firstOrNull { it.type == "uuid" && matchesUuid(data, it, PIFF_SENC_UUID) }
         val saiz = children.firstOrNull { it.type == "saiz" }
         val saio = children.firstOrNull { it.type == "saio" }
 
         val encEntries: List<SampleEncEntry> = when {
-            senc != null -> parseSenc(data, senc, trackInfo)
+            senc != null -> parseSencBody(data, senc.start + senc.headerSize, senc.end, trackInfo)
+            piffSenc != null -> parseSencBody(data, piffSenc.start + piffSenc.headerSize + 16, piffSenc.end, trackInfo)
             saiz != null && saio != null -> parseSaizSaio(data, moof.start, saiz, saio, trackInfo)
             trackInfo.defaultIsProtected != 0 && trackInfo.constantIv != null -> {
                 List(samples.size) { SampleEncEntry(trackInfo.constantIv, emptyList()) }
@@ -425,53 +489,96 @@ object Mp4CencDecryptor {
 
         // Neutralize encryption metadata boxes in-place so player sees clean unencrypted fMP4
         for (child in children) {
-            if (child.type == "senc" || child.type == "saiz" || child.type == "saio" || child.type == "pssh") {
+            if (child.type == "senc" ||
+                child.type == "saiz" ||
+                child.type == "saio" ||
+                child.type == "pssh" ||
+                (child.type == "uuid" && (matchesUuid(data, child, PIFF_SENC_UUID) || matchesUuid(data, child, PIFF_PSSH_UUID)))
+            ) {
                 overwriteBoxAsFree(data, child)
             }
         }
     }
 
-    private fun parseSenc(
+    /**
+     * Parses a standard `senc` or PIFF `uuid` `senc` FullBox body starting at `bodyStart`.
+     * Automatically validates 8-byte vs 16-byte IV size against exact `bodyEnd` if track init wasn't seen yet.
+     */
+    private fun parseSencBody(
         data: ByteArray,
-        senc: BoxRange,
+        bodyStart: Int,
+        bodyEnd: Int,
         trackInfo: TrackEncryptionInfo,
     ): List<SampleEncEntry> {
-        val p = senc.start + senc.headerSize
-        if (p + 8 > senc.end) return emptyList()
-        val flags = readUInt24BE(data, p + 1)
+        if (bodyStart + 8 > bodyEnd) return emptyList()
+        val flags = readUInt24BE(data, bodyStart + 1)
         val useSubsamples = (flags and 0x000002) != 0
-        val sampleCount = readIntBE(data, p + 4)
+        val sampleCount = readIntBE(data, bodyStart + 4)
         if (sampleCount <= 0) return emptyList()
 
-        // Determine per-sample IV size (8 or 16); auto-infer when init wasn't seen yet
-        val ivSize = if (trackInfo.defaultPerSampleIvSize > 0) {
-            trackInfo.defaultPerSampleIvSize
-        } else if (trackInfo.constantIv != null) {
-            0
-        } else {
-            val remaining = senc.end - (p + 8)
-            if (!useSubsamples && sampleCount > 0 && remaining == sampleCount * 16) 16 else 8
+        val candidateIvSizes = when {
+            trackInfo.defaultPerSampleIvSize > 0 -> listOf(trackInfo.defaultPerSampleIvSize, 8, 16).distinct()
+            trackInfo.constantIv != null -> listOf(0, 8, 16)
+            else -> listOf(8, 16)
         }
 
+        for (candidateIvSize in candidateIvSizes) {
+            val parsed = tryParseSencEntries(
+                data = data,
+                entriesStart = bodyStart + 8,
+                bodyEnd = bodyEnd,
+                sampleCount = sampleCount,
+                ivSize = candidateIvSize,
+                useSubsamples = useSubsamples,
+                constantIv = trackInfo.constantIv,
+                requireExactEnd = true,
+            )
+            if (parsed != null) return parsed
+        }
+
+        // Lenient fallback with preferred IV size
+        val fallbackIv = if (trackInfo.defaultPerSampleIvSize > 0) trackInfo.defaultPerSampleIvSize else 8
+        return tryParseSencEntries(
+            data = data,
+            entriesStart = bodyStart + 8,
+            bodyEnd = bodyEnd,
+            sampleCount = sampleCount,
+            ivSize = fallbackIv,
+            useSubsamples = useSubsamples,
+            constantIv = trackInfo.constantIv,
+            requireExactEnd = false,
+        ) ?: emptyList()
+    }
+
+    private fun tryParseSencEntries(
+        data: ByteArray,
+        entriesStart: Int,
+        bodyEnd: Int,
+        sampleCount: Int,
+        ivSize: Int,
+        useSubsamples: Boolean,
+        constantIv: ByteArray?,
+        requireExactEnd: Boolean,
+    ): List<SampleEncEntry>? {
         val entries = ArrayList<SampleEncEntry>(sampleCount)
-        var cur = p + 8
+        var cur = entriesStart
         for (i in 0 until sampleCount) {
-            if (cur + ivSize > senc.end) break
+            if (cur + ivSize > bodyEnd) return if (requireExactEnd) null else entries
             val iv = if (ivSize > 0) {
                 val v = data.copyOfRange(cur, cur + ivSize)
                 cur += ivSize
                 v
             } else {
-                trackInfo.constantIv ?: ByteArray(16)
+                constantIv ?: ByteArray(16)
             }
 
             val subsamples = if (useSubsamples) {
-                if (cur + 2 > senc.end) break
+                if (cur + 2 > bodyEnd) return if (requireExactEnd) null else entries
                 val subCount = readUShortBE(data, cur)
                 cur += 2
+                if (cur + subCount * 6 > bodyEnd) return if (requireExactEnd) null else entries
                 val list = ArrayList<Subsample>(subCount)
                 for (j in 0 until subCount) {
-                    if (cur + 6 > senc.end) break
                     val clearBytes = readUShortBE(data, cur)
                     val encBytes = readIntBE(data, cur + 2)
                     cur += 6
@@ -483,6 +590,7 @@ object Mp4CencDecryptor {
             }
             entries.add(SampleEncEntry(iv, subsamples))
         }
+        if (requireExactEnd && cur != bodyEnd) return null
         return entries
     }
 
@@ -654,6 +762,15 @@ object Mp4CencDecryptor {
                 pos += encLen
             }
         }
+    }
+
+    private fun matchesUuid(data: ByteArray, box: BoxRange, expectedUuid: ByteArray): Boolean {
+        val uuidStart = box.start + box.headerSize
+        if (uuidStart + 16 > box.end) return false
+        for (i in 0 until 16) {
+            if (data[uuidStart + i] != expectedUuid[i]) return false
+        }
+        return true
     }
 
     private fun listChildBoxes(data: ByteArray, start: Int, end: Int): List<BoxRange> {
