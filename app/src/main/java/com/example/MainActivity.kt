@@ -36,15 +36,25 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.lifecycleScope
 import com.example.server.LocalServerState
 import com.example.stream.Channel
 import com.example.stream.ChannelRepository
 import com.example.ui.theme.ObsidianBg
 import com.example.ui.theme.PlusTvTheme
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class MainActivity : ComponentActivity() {
 
     private lateinit var channelRepository: ChannelRepository
+    @Volatile
+    private var activeWebView: WebView? = null
+    @Volatile
+    private var lastNativeChannelsJson: String = ""
+    @Volatile
+    private var lastNativeErrorDetail: String = ""
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -59,6 +69,7 @@ class MainActivity : ComponentActivity() {
             PlusTvTheme {
                 PortalWebViewScreen(
                     webAppInterface = remember { WebAppInterface() },
+                    onWebViewBound = { activeWebView = it },
                     onExitRequested = { finish() },
                 )
             }
@@ -142,6 +153,39 @@ class MainActivity : ComponentActivity() {
         }
 
         @JavascriptInterface
+        fun getCachedChannelsSync(): String {
+            val (raw, _) = channelRepository.getCachedOrSeedRawJson()
+            return raw.orEmpty()
+        }
+
+        @JavascriptInterface
+        fun getLastNativeChannelsJson(): String {
+            return lastNativeChannelsJson
+        }
+
+        @JavascriptInterface
+        fun getLastNativeErrorDetail(): String {
+            return lastNativeErrorDetail
+        }
+
+        @JavascriptInterface
+        fun requestChannelsAsync(forceRefresh: Boolean) {
+            lifecycleScope.launch(Dispatchers.IO) {
+                val result = channelRepository.fetchRawJsonWithSource()
+                lastNativeChannelsJson = result.rawJson.orEmpty()
+                lastNativeErrorDetail = result.errorDetail.orEmpty()
+                val safeSource = result.source.replace("'", "")
+                val forceJs = if (forceRefresh) "true" else "false"
+                withContext(Dispatchers.Main) {
+                    activeWebView?.evaluateJavascript(
+                        "window.onNativeChannelsLoaded && window.onNativeChannelsLoaded('$safeSource', $forceJs);",
+                        null,
+                    )
+                }
+            }
+        }
+
+        @JavascriptInterface
         fun openServer() {
             runOnUiThread {
                 startActivity(Intent(this@MainActivity, ServerActivity::class.java))
@@ -159,6 +203,7 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun PortalWebViewScreen(
     webAppInterface: MainActivity.WebAppInterface,
+    onWebViewBound: (WebView?) -> Unit,
     onExitRequested: () -> Unit,
 ) {
     val density = LocalDensity.current
@@ -208,6 +253,7 @@ private fun PortalWebViewScreen(
 
     DisposableEffect(Unit) {
         onDispose {
+            onWebViewBound(null)
             webViewRef?.apply {
                 removeJavascriptInterface("AndroidPortal")
                 stopLoading()
@@ -266,6 +312,7 @@ private fun PortalWebViewScreen(
                     }
                     loadUrl("file:///android_asset/index.html")
                     webViewRef = this
+                    onWebViewBound(this)
                 }
             },
         )

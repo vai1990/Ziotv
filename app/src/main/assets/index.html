@@ -840,7 +840,12 @@
     function normalizeChannel(raw, index) {
       if (!raw || typeof raw !== "object") return null;
       const url = String(raw.channel_url || raw.url || raw.stream_url || raw.mpd_url || raw.link || "").trim();
-      const id = String(raw.channel_id ?? raw.id ?? raw.channelId ?? "").trim();
+      const rawId = (raw.channel_id !== undefined && raw.channel_id !== null)
+        ? raw.channel_id
+        : ((raw.id !== undefined && raw.id !== null)
+          ? raw.id
+          : ((raw.channelId !== undefined && raw.channelId !== null) ? raw.channelId : ""));
+      const id = String(rawId).trim();
       const name = String(raw.channel_name || raw.name || raw.title || ("Channel " + (index + 1))).trim();
       if (!url && !id) return null;
       const hdrs = (raw.headers && typeof raw.headers === "object") ? raw.headers : {};
@@ -1092,37 +1097,109 @@
       }
     }
 
-    // Stage 1: Fetch channel list from npoint.io and cache in localStorage["plustv_cache"]
+    function applyLoadedChannels(jsonData, statusLabel, persistCache) {
+      const parsed = parseRawPayload(jsonData);
+      if (parsed.length === 0) return false;
+      allChannels = parsed;
+      if (persistCache) {
+        try {
+          localStorage.setItem(CACHE_KEY, JSON.stringify(jsonData));
+        } catch (_) {}
+      }
+      syncStatus.textContent = statusLabel + " • " + parsed.length + " channels";
+      renderCategories();
+      renderChannels();
+      return true;
+    }
+
+    function fetchWithTimeout(url, options, timeoutMs) {
+      return Promise.race([
+        fetch(url, options),
+        new Promise((_, reject) => setTimeout(() => reject(new Error("Request timed out")), timeoutMs))
+      ]);
+    }
+
+    // Callback invoked by MainActivity when background OkHttp + DoH channel fetch finishes
+    window.onNativeChannelsLoaded = function(source, wasForceRefresh) {
+      refreshBtn.classList.remove("spinning");
+      try {
+        const rawText = (window.AndroidPortal && typeof window.AndroidPortal.getLastNativeChannelsJson === "function")
+          ? window.AndroidPortal.getLastNativeChannelsJson()
+          : "";
+        if (rawText && rawText.trim().length > 0) {
+          const parsedJson = JSON.parse(rawText);
+          const label = source === "live"
+            ? "Synced live"
+            : (source === "cache" ? "Cached feed" : "Built-in directory");
+          const ok = applyLoadedChannels(parsedJson, label, source === "live");
+          if (ok) {
+            if (wasForceRefresh) {
+              showToast(source === "live" ? "Channel list refreshed" : "Using offline directory");
+            }
+            return;
+          }
+        }
+      } catch (_) {}
+
+      if (allChannels.length > 0) {
+        syncStatus.textContent = "Offline cache • " + allChannels.length + " channels";
+        if (wasForceRefresh) showToast("Network unavailable — using cached list");
+      } else {
+        const detail = (window.AndroidPortal && typeof window.AndroidPortal.getLastNativeErrorDetail === "function")
+          ? window.AndroidPortal.getLastNativeErrorDetail()
+          : "";
+        syncStatus.textContent = "Unable to connect";
+        showErrorState("Could not reach the channel directory" + (detail ? " (" + detail + ")" : "") + ". Check internet and tap Retry.");
+      }
+    };
+
+    // Stage 1: Instantly hydrate from localStorage or native cache/seed, then refresh live in background
     async function loadData(forceRefresh = false) {
       let hasCached = false;
       try {
         const cachedRaw = localStorage.getItem(CACHE_KEY);
         if (cachedRaw) {
-          const parsedCached = parseRawPayload(JSON.parse(cachedRaw));
-          if (parsedCached.length > 0) {
-            allChannels = parsedCached;
-            hasCached = true;
-            syncStatus.textContent = "Cached feed • Updating…";
-            renderCategories();
-            renderChannels();
-          }
+          hasCached = applyLoadedChannels(JSON.parse(cachedRaw), "Cached feed", false);
         }
       } catch (_) {}
+
+      // On a brand-new device where localStorage is empty, pull native cache/seed immediately (<5ms)
+      if (!hasCached && window.AndroidPortal && typeof window.AndroidPortal.getCachedChannelsSync === "function") {
+        try {
+          const seedRaw = window.AndroidPortal.getCachedChannelsSync();
+          if (seedRaw && seedRaw.trim().length > 0) {
+            hasCached = applyLoadedChannels(JSON.parse(seedRaw), "Loading live feed", false);
+          }
+        } catch (_) {}
+      }
 
       if (!hasCached) {
         renderSkeletons();
         syncStatus.textContent = "Loading live feed…";
+      } else {
+        syncStatus.textContent = "Updating live feed…";
       }
 
       refreshBtn.classList.add("spinning");
+
+      // Primary Android path: non-blocking native OkHttp (IPv4-first + DoH fallback)
+      if (window.AndroidPortal && typeof window.AndroidPortal.requestChannelsAsync === "function") {
+        window.AndroidPortal.requestChannelsAsync(!!forceRefresh);
+        return;
+      }
+
+      // Browser / fallback path with explicit 10-second timeout
       try {
         let jsonData = null;
         try {
-          const response = await fetch(CHANNEL_API_URL, { cache: forceRefresh ? "no-store" : "default" });
+          const response = await fetchWithTimeout(
+            CHANNEL_API_URL,
+            { cache: forceRefresh ? "no-store" : "default" },
+            10000
+          );
           if (!response.ok) throw new Error("HTTP " + response.status);
           jsonData = await response.json();
         } catch (fetchErr) {
-          // Native OkHttp fallback through AndroidPortal bridge if WebView fetch encounters CORS
           if (window.AndroidPortal && typeof window.AndroidPortal.fetchChannelsSync === "function") {
             const rawText = window.AndroidPortal.fetchChannelsSync();
             if (rawText && rawText.trim().length > 0) {
@@ -1135,15 +1212,8 @@
           }
         }
 
-        const freshChannels = parseRawPayload(jsonData);
-        if (freshChannels.length > 0) {
-          allChannels = freshChannels;
-          try {
-            localStorage.setItem(CACHE_KEY, JSON.stringify(jsonData));
-          } catch (_) {}
-          syncStatus.textContent = "Synced live • " + freshChannels.length + " channels";
-          renderCategories();
-          renderChannels();
+        const applied = applyLoadedChannels(jsonData, "Synced live", true);
+        if (applied) {
           if (forceRefresh) showToast("Channel list refreshed");
         } else if (!hasCached) {
           showErrorState("Channel feed returned an empty list.");
@@ -1154,7 +1224,8 @@
           if (forceRefresh) showToast("Network unavailable — using cache");
         } else {
           syncStatus.textContent = "Unable to connect";
-          showErrorState("Could not reach the channel directory. Check your internet connection and retry.");
+          const reason = err && err.message ? " (" + err.message + ")" : "";
+          showErrorState("Could not reach the channel directory" + reason + ". Check your internet connection and retry.");
         }
       } finally {
         refreshBtn.classList.remove("spinning");
