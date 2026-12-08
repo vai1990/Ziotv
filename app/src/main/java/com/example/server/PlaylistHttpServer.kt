@@ -6,6 +6,7 @@ import androidx.media3.common.MimeTypes
 import com.example.stream.Channel
 import com.example.stream.ChannelRepository
 import com.example.stream.ClearKeyDrmHelper
+import com.example.stream.EpgRepository
 import com.example.stream.HybridStreamResolver
 import com.example.stream.ResolvedStreamConfig
 import com.example.stream.ResolverProvider
@@ -57,6 +58,7 @@ class PlaylistHttpServer(
 ) {
     private val appContext = context.applicationContext
     private val channelRepository = ChannelRepository(appContext)
+    private val epgRepository = EpgRepository(appContext)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     private val proxyClient: OkHttpClient = OkHttpClient.Builder()
@@ -124,7 +126,7 @@ class PlaylistHttpServer(
             )
         }
 
-        // Refresh channel list from npoint.io in background
+        // Refresh channel list & bulk EPG in background
         scope.launch {
             val fresh = channelRepository.loadChannelListFromApi()
             if (fresh.isNotEmpty()) {
@@ -136,6 +138,9 @@ class PlaylistHttpServer(
                     )
                 }
             }
+        }
+        scope.launch {
+            runCatching { epgRepository.ensureBulkEpgLoaded(false) }
         }
 
         // Accept loop
@@ -265,6 +270,18 @@ class PlaylistHttpServer(
 
                 path == "/api/channels" -> {
                     val json = buildChannelsApiJson(serverBaseUrl, channelsCache)
+                    sendTextResponse(output, 200, "OK", "application/json; charset=utf-8", json, headOnly)
+                }
+
+                path == "/api/epg" -> {
+                    val channelId = queryParams["channel_id"].orEmpty().trim()
+                    val dayOffset = queryParams["offset"]?.toIntOrNull()?.coerceIn(-2, 2) ?: 0
+                    val force = queryParams["refresh"] == "1"
+                    val json = if (channelId.isNotEmpty()) {
+                        epgRepository.fetchChannelScheduleJson(channelId, dayOffset)
+                    } else {
+                        epgRepository.buildNowNextSummaryJson(force)
+                    }
                     sendTextResponse(output, 200, "OK", "application/json; charset=utf-8", json, headOnly)
                 }
 

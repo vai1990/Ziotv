@@ -3,30 +3,24 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>PlusTV Web — Live TV Browser Player</title>
+  <title>PlusTV — JioTV Style Live TV &amp; EPG Web</title>
   <script src="https://cdn.jsdelivr.net/npm/dashjs@4.7.4/dist/dash.all.min.js" onerror="this.onerror=null;this.src='https://unpkg.com/dashjs@4.7.4/dist/dash.all.min.js';"></script>
   <script src="https://cdn.jsdelivr.net/npm/shaka-player@4.11.2/dist/shaka-player.compiled.min.js" onerror="this.onerror=null;this.src='https://unpkg.com/shaka-player@4.11.2/dist/shaka-player.compiled.min.js';"></script>
   <script src="https://cdn.jsdelivr.net/npm/hls.js@1.5.15/dist/hls.min.js" onerror="this.onerror=null;this.src='https://unpkg.com/hls.js@1.5.15/dist/hls.min.js';"></script>
   <style>
     :root {
-      --bg: #090c14;
-      --surface: #111624;
-      --surface-hi: #1a2236;
-      --surface-bright: #232e47;
-      --border: rgba(148, 163, 184, 0.16);
-      --border-hi: rgba(0, 212, 255, 0.48);
-      --crimson: #ff2e54;
-      --crimson-glow: rgba(255, 46, 84, 0.32);
-      --cyan: #00d4ff;
-      --cyan-soft: rgba(0, 212, 255, 0.14);
-      --emerald: #22c55e;
-      --amber: #ffb020;
-      --text: #f4f7fc;
-      --text-2: #94a3b8;
-      --text-3: #64748b;
-      --radius-lg: 18px;
-      --radius-md: 12px;
-      --radius-pill: 999px;
+      --jio-bg: #0c0f1a;
+      --jio-surface: #14192b;
+      --jio-surface-hi: #1c233a;
+      --jio-surface-bright: #252e4a;
+      --jio-border: rgba(166, 176, 201, 0.14);
+      --jio-red: #e50914;
+      --jio-red-glow: rgba(229, 9, 20, 0.34);
+      --jio-blue: #2e6bff;
+      --jio-green: #22c55e;
+      --jio-text: #ffffff;
+      --jio-text-2: #a6b0c9;
+      --jio-text-3: #6d7894;
     }
 
     * { box-sizing: border-box; }
@@ -34,185 +28,138 @@
     html, body {
       margin: 0;
       padding: 0;
-      background: var(--bg);
-      color: var(--text);
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+      background: var(--jio-bg);
+      color: var(--jio-text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
       min-height: 100vh;
     }
 
-    body::before {
-      content: "";
-      position: fixed;
-      inset: 0;
-      pointer-events: none;
-      z-index: 0;
-      background:
-        radial-gradient(640px 380px at 90% -10%, rgba(255, 46, 84, 0.15), transparent 62%),
-        radial-gradient(600px 360px at 5% 8%, rgba(0, 212, 255, 0.11), transparent 60%);
-    }
-
-    .app {
-      position: relative;
-      z-index: 1;
-      display: flex;
-      flex-direction: column;
-      min-height: 100vh;
-    }
-
-    /* Header */
-    .topbar {
+    .jio-topbar {
       position: sticky;
       top: 0;
       z-index: 40;
+      height: 60px;
+      padding: 0 20px;
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 14px;
-      padding: 12px 20px;
-      background: rgba(9, 12, 20, 0.88);
-      backdrop-filter: blur(18px);
-      -webkit-backdrop-filter: blur(18px);
-      border-bottom: 1px solid var(--border);
+      gap: 16px;
+      background: rgba(12, 15, 26, 0.96);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border-bottom: 1px solid var(--jio-border);
     }
 
-    .brand {
+    .jio-brand {
       display: flex;
       align-items: center;
-      gap: 11px;
-      min-width: 0;
-    }
-
-    .brand-mark {
-      width: 38px;
-      height: 38px;
-      border-radius: 12px;
-      background: linear-gradient(135deg, #ff2e54 0%, #c81442 52%, #00d4ff 100%);
-      display: grid;
-      place-items: center;
-      box-shadow: 0 6px 20px var(--crimson-glow);
+      gap: 10px;
       flex-shrink: 0;
     }
 
-    .brand-mark svg { width: 20px; height: 20px; fill: #fff; }
-
-    .brand-title {
-      font-size: 19px;
-      font-weight: 800;
-      letter-spacing: -0.4px;
-      line-height: 1.1;
-    }
-    .brand-title span { color: var(--cyan); }
-    .brand-tag {
-      font-size: 11px;
-      color: var(--text-2);
+    .jio-circle {
+      width: 38px;
+      height: 38px;
+      border-radius: 50%;
+      background: radial-gradient(circle at 30% 30%, #ff2a36 0%, var(--jio-red) 70%, #a8060e 100%);
       display: flex;
       align-items: center;
-      gap: 6px;
-      margin-top: 2px;
+      justify-content: center;
+      font-weight: 900;
+      font-size: 13px;
+      color: #fff;
+      box-shadow: 0 4px 16px var(--jio-red-glow);
     }
 
-    .live-dot {
-      width: 7px;
-      height: 7px;
-      border-radius: 50%;
-      background: var(--emerald);
-      box-shadow: 0 0 8px var(--emerald);
-      animation: pulse 1.8s infinite;
+    .jio-title {
+      font-size: 20px;
+      font-weight: 800;
+      letter-spacing: -0.4px;
+    }
+    .jio-title span { color: var(--jio-red); }
+
+    .jio-search-box {
+      flex: 1;
+      max-width: 520px;
     }
 
-    @keyframes pulse {
-      0%, 100% { opacity: 1; transform: scale(1); }
-      50% { opacity: 0.45; transform: scale(0.8); }
+    .jio-search-box input {
+      width: 100%;
+      height: 40px;
+      border-radius: 999px;
+      border: 1px solid var(--jio-surface-bright);
+      background: var(--jio-surface);
+      color: var(--jio-text);
+      padding: 0 18px;
+      font-size: 14px;
+      outline: none;
     }
+    .jio-search-box input:focus { border-color: var(--jio-red); }
 
     .top-actions {
       display: flex;
       align-items: center;
       gap: 8px;
-      flex-wrap: wrap;
-    }
-
-    .pill {
-      font-size: 12px;
-      font-weight: 700;
-      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-      color: var(--cyan);
-      background: var(--cyan-soft);
-      border: 1px solid rgba(0, 212, 255, 0.25);
-      padding: 7px 12px;
-      border-radius: var(--radius-pill);
+      flex-shrink: 0;
     }
 
     .btn {
       display: inline-flex;
       align-items: center;
       justify-content: center;
-      gap: 7px;
-      height: 38px;
+      gap: 6px;
+      height: 36px;
       padding: 0 14px;
-      border-radius: 11px;
-      border: 1px solid var(--border);
-      background: var(--surface);
-      color: var(--text);
+      border-radius: 999px;
+      border: 1px solid var(--jio-border);
+      background: var(--jio-surface-hi);
+      color: var(--jio-text);
       font-size: 13px;
-      font-weight: 600;
+      font-weight: 700;
       cursor: pointer;
       text-decoration: none;
-      transition: background 0.16s ease, border-color 0.16s ease, transform 0.12s ease;
+      white-space: nowrap;
+    }
+    .btn:hover { background: var(--jio-surface-bright); }
+    .btn.primary { background: var(--jio-red); border-color: var(--jio-red); color: #fff; }
+    .btn.primary:hover { background: #c70711; }
+
+    .count-pill {
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--jio-text-2);
+      padding: 0 6px;
     }
 
-    .btn:hover { background: var(--surface-hi); border-color: var(--border-hi); }
-    .btn:active { transform: scale(0.96); }
-    .btn.primary { background: var(--crimson); border-color: transparent; color: #fff; }
-    .btn.primary:hover { background: #e62449; }
-    .btn.cyan { background: rgba(0, 212, 255, 0.15); border-color: rgba(0, 212, 255, 0.4); color: var(--cyan); }
-
-    /* Main Workspace Layout */
     .workspace {
       display: grid;
-      grid-template-columns: minmax(0, 1.55fr) minmax(320px, 430px);
-      gap: 18px;
-      padding: 18px 20px 28px;
-      max-width: 1540px;
-      width: 100%;
+      grid-template-columns: minmax(0, 1fr) 410px;
+      gap: 20px;
+      max-width: 1680px;
       margin: 0 auto;
-      flex: 1;
+      padding: 18px 20px 32px;
       align-items: start;
     }
 
-    @media (max-width: 980px) {
-      .workspace {
-        grid-template-columns: 1fr;
-        padding: 12px 14px 24px;
-      }
-    }
-
-    /* Player Column */
-    .player-column {
-      position: sticky;
-      top: 76px;
-      display: flex;
-      flex-direction: column;
-      gap: 14px;
-    }
-
-    @media (max-width: 980px) {
-      .player-column { position: static; }
+    @media (max-width: 1020px) {
+      .jio-topbar { padding: 0 12px; gap: 10px; }
+      .count-pill { display: none; }
+      .workspace { grid-template-columns: 1fr; padding: 12px; }
     }
 
     .player-card {
-      background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: var(--radius-lg);
+      background: var(--jio-surface);
+      border: 1px solid var(--jio-border);
+      border-radius: 16px;
       overflow: hidden;
-      box-shadow: 0 20px 44px rgba(0, 0, 0, 0.42);
+      box-shadow: 0 16px 40px rgba(0, 0, 0, 0.45);
     }
 
     .video-stage {
       position: relative;
       width: 100%;
       aspect-ratio: 16 / 9;
-      background: #04060b;
+      background: #000;
       overflow: hidden;
     }
 
@@ -233,32 +180,29 @@
       justify-content: center;
       text-align: center;
       padding: 24px;
-      background: radial-gradient(circle at center, rgba(17, 22, 36, 0.78), rgba(4, 6, 11, 0.94));
+      background: radial-gradient(circle at center, rgba(20, 25, 43, 0.84), rgba(8, 10, 18, 0.96));
       gap: 12px;
       z-index: 4;
     }
-
     .stage-overlay.hidden { display: none; }
 
     .spinner {
-      width: 42px;
-      height: 42px;
+      width: 44px;
+      height: 44px;
       border-radius: 50%;
-      border: 3px solid rgba(0, 212, 255, 0.22);
-      border-top-color: var(--cyan);
-      animation: spin 0.85s linear infinite;
+      border: 3px solid rgba(255, 255, 255, 0.16);
+      border-top-color: var(--jio-red);
+      animation: spin 0.8s linear infinite;
     }
-
     @keyframes spin { to { transform: rotate(360deg); } }
 
-    .overlay-title { font-size: 17px; font-weight: 700; color: var(--text); }
-    .overlay-sub { font-size: 13px; color: var(--text-2); max-width: 520px; line-height: 1.5; }
+    .overlay-title { font-size: 18px; font-weight: 800; }
+    .overlay-sub { font-size: 13px; color: var(--jio-text-2); max-width: 520px; line-height: 1.5; }
 
     .drm-help-box {
-      margin-top: 4px;
       background: rgba(255, 176, 32, 0.12);
       border: 1px solid rgba(255, 176, 32, 0.42);
-      border-radius: 12px;
+      border-radius: 10px;
       padding: 10px 14px;
       font-size: 12px;
       color: #fde68a;
@@ -266,13 +210,11 @@
       line-height: 1.5;
       text-align: left;
     }
-
     .drm-help-box code {
-      background: rgba(0, 0, 0, 0.4);
+      background: rgba(0, 0, 0, 0.45);
       padding: 2px 6px;
-      border-radius: 6px;
-      color: var(--cyan);
-      word-break: break-all;
+      border-radius: 4px;
+      color: #7ca7ff;
     }
 
     .player-meta {
@@ -282,7 +224,7 @@
       align-items: center;
       justify-content: space-between;
       gap: 12px;
-      border-top: 1px solid var(--border);
+      border-top: 1px solid var(--jio-border);
     }
 
     .now-playing {
@@ -297,44 +239,34 @@
       width: 46px;
       height: 46px;
       border-radius: 12px;
-      background: var(--surface-hi);
-      border: 1px solid var(--border);
+      background: #ffffff;
       object-fit: contain;
-      padding: 4px;
+      padding: 5px;
       flex-shrink: 0;
     }
 
-    .np-info { min-width: 0; }
-    .np-title {
-      font-size: 16px;
-      font-weight: 700;
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
-    }
+    .np-title { font-size: 17px; font-weight: 800; }
     .np-sub {
-      font-size: 12px;
-      color: var(--text-2);
+      margin-top: 3px;
+      font-size: 12.5px;
+      color: var(--jio-text-2);
       display: flex;
       align-items: center;
       gap: 8px;
-      margin-top: 3px;
       flex-wrap: wrap;
     }
 
     .badge {
       font-size: 10px;
-      font-weight: 700;
+      font-weight: 800;
       letter-spacing: 0.4px;
-      padding: 3px 8px;
-      border-radius: 6px;
+      padding: 2px 7px;
+      border-radius: 5px;
       text-transform: uppercase;
-      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
     }
-    .badge.live { background: rgba(255, 46, 84, 0.2); color: #ff6b86; }
-    .badge.hls { background: rgba(34, 197, 94, 0.16); color: #4ade80; }
-    .badge.drm { background: rgba(168, 85, 247, 0.2); color: #d8b4fe; }
-    .badge.src { background: rgba(0, 212, 255, 0.14); color: var(--cyan); }
+    .badge.live { background: var(--jio-red); color: #fff; }
+    .badge.src { background: var(--jio-surface-bright); color: #dbe6ff; }
+    .badge.hls { background: rgba(34, 197, 94, 0.2); color: #4ade80; }
 
     .controls-bar {
       display: flex;
@@ -345,49 +277,100 @@
 
     select.ctrl-select {
       height: 36px;
-      border-radius: 10px;
-      border: 1px solid var(--border);
-      background: var(--surface-hi);
-      color: var(--text);
-      padding: 0 10px;
-      font-size: 12px;
-      font-weight: 600;
+      border-radius: 999px;
+      border: 1px solid var(--jio-border);
+      background: var(--jio-surface-hi);
+      color: var(--jio-text);
+      padding: 0 12px;
+      font-size: 12.5px;
+      font-weight: 700;
       outline: none;
       cursor: pointer;
     }
 
-    /* Channel Directory Column */
+    /* JioTV Live EPG Panel Below Player */
+    .epg-panel {
+      margin-top: 16px;
+      background: var(--jio-surface);
+      border: 1px solid var(--jio-border);
+      border-radius: 16px;
+      padding: 14px 16px;
+    }
+
+    .epg-panel-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+      margin-bottom: 12px;
+    }
+
+    .epg-panel-title {
+      font-size: 15px;
+      font-weight: 800;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .epg-day-group {
+      display: flex;
+      gap: 6px;
+    }
+
+    .epg-day-pill {
+      height: 30px;
+      padding: 0 12px;
+      border-radius: 999px;
+      border: 1px solid var(--jio-border);
+      background: var(--jio-surface-hi);
+      color: var(--jio-text-2);
+      font-size: 12px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .epg-day-pill.active {
+      background: var(--jio-red);
+      border-color: var(--jio-red);
+      color: #fff;
+    }
+
+    .epg-timeline-row {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
+      gap: 10px;
+      max-height: 310px;
+      overflow-y: auto;
+      padding-right: 4px;
+    }
+
+    .epg-card {
+      background: var(--jio-surface-hi);
+      border: 1px solid var(--jio-border);
+      border-radius: 12px;
+      padding: 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .epg-card.is-live {
+      border-color: var(--jio-red);
+      background: linear-gradient(135deg, rgba(229, 9, 20, 0.16) 0%, var(--jio-surface-hi) 65%);
+    }
+    .epg-card-time { font-size: 11px; font-weight: 700; color: var(--jio-text-2); display: flex; align-items: center; gap: 6px; }
+    .epg-card-title { font-size: 13.5px; font-weight: 700; color: var(--jio-text); }
+    .epg-card-desc { font-size: 11.5px; color: var(--jio-text-2); line-height: 1.4; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+
+    /* Right Channel Directory with Live EPG */
     .directory-card {
-      background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: var(--radius-lg);
+      background: var(--jio-surface);
+      border: 1px solid var(--jio-border);
+      border-radius: 16px;
       padding: 14px;
       display: flex;
       flex-direction: column;
-      gap: 12px;
-    }
-
-    .search-box {
-      position: relative;
-      display: flex;
-      align-items: center;
-    }
-
-    .search-box input {
-      width: 100%;
-      height: 42px;
-      border-radius: 12px;
-      border: 1px solid var(--border);
-      background: var(--bg);
-      color: var(--text);
-      padding: 0 38px 0 14px;
-      font-size: 14px;
-      outline: none;
-    }
-
-    .search-box input:focus {
-      border-color: var(--cyan);
-      box-shadow: 0 0 0 3px rgba(0, 212, 255, 0.14);
+      gap: 10px;
     }
 
     .cats-strip {
@@ -395,25 +378,24 @@
       gap: 7px;
       overflow-x: auto;
       padding-bottom: 4px;
-      scrollbar-width: thin;
+      scrollbar-width: none;
     }
+    .cats-strip::-webkit-scrollbar { display: none; }
 
     .cat-chip {
-      border: 1px solid var(--border);
-      background: var(--bg);
-      color: var(--text-2);
-      border-radius: var(--radius-pill);
+      border: 1px solid var(--jio-border);
+      background: var(--jio-bg);
+      color: var(--jio-text-2);
+      border-radius: 999px;
       padding: 6px 12px;
       font-size: 12px;
-      font-weight: 600;
+      font-weight: 700;
       white-space: nowrap;
       cursor: pointer;
-      transition: all 0.15s ease;
     }
-
     .cat-chip.active {
-      background: var(--crimson);
-      border-color: var(--crimson);
+      background: var(--jio-red);
+      border-color: var(--jio-red);
       color: #fff;
     }
 
@@ -422,72 +404,52 @@
       align-items: center;
       justify-content: space-between;
       font-size: 12px;
-      color: var(--text-2);
-      gap: 8px;
+      color: var(--jio-text-2);
     }
-
-    .filter-row label {
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-      cursor: pointer;
-    }
+    .filter-row label { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
 
     .channel-list {
       display: flex;
       flex-direction: column;
       gap: 8px;
-      max-height: calc(100vh - 280px);
+      max-height: calc(100vh - 205px);
       overflow-y: auto;
       padding-right: 4px;
     }
 
-    @media (max-width: 980px) {
-      .channel-list {
-        max-height: none;
-        display: grid;
-        grid-template-columns: repeat(auto-fill, minmax(165px, 1fr));
-      }
+    @media (max-width: 1020px) {
+      .channel-list { max-height: none; }
     }
 
     .ch-item {
       display: flex;
       align-items: center;
-      gap: 11px;
-      padding: 10px 11px;
-      border-radius: 13px;
-      border: 1px solid var(--border);
-      background: var(--bg);
+      gap: 10px;
+      padding: 9px 10px;
+      border-radius: 12px;
+      border: 1px solid var(--jio-border);
+      background: var(--jio-bg);
       cursor: pointer;
-      transition: border-color 0.16s ease, background 0.16s ease, transform 0.12s ease;
+      transition: border-color 0.14s ease, background 0.14s ease;
     }
-
-    .ch-item:hover {
-      background: var(--surface-hi);
-      border-color: var(--border-hi);
-    }
-
-    .ch-item.active {
-      background: rgba(255, 46, 84, 0.13);
-      border-color: rgba(255, 46, 84, 0.65);
-    }
+    .ch-item:hover { background: var(--jio-surface-hi); border-color: rgba(46, 107, 255, 0.45); }
+    .ch-item.active { background: rgba(229, 9, 20, 0.14); border-color: var(--jio-red); }
 
     .ch-logo {
-      width: 42px;
-      height: 42px;
+      width: 44px;
+      height: 44px;
       border-radius: 10px;
-      background: var(--surface-hi);
+      background: #ffffff;
       object-fit: contain;
       padding: 4px;
       flex-shrink: 0;
     }
-
     .ch-logo-fallback {
-      width: 42px;
-      height: 42px;
+      width: 44px;
+      height: 44px;
       border-radius: 10px;
-      background: var(--surface-hi);
-      color: var(--cyan);
+      background: var(--jio-surface-hi);
+      color: #fff;
       display: grid;
       place-items: center;
       font-weight: 800;
@@ -496,87 +458,58 @@
     }
 
     .ch-info { min-width: 0; flex: 1; }
-    .ch-name {
-      font-size: 13.5px;
-      font-weight: 700;
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
-    }
-    .ch-meta {
-      margin-top: 3px;
-      display: flex;
-      align-items: center;
-      gap: 6px;
-      font-size: 11px;
-      color: var(--text-2);
-    }
+    .ch-name { font-size: 13.5px; font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .ch-epg-line { font-size: 11.5px; color: #dbe6ff; margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .ch-meta { margin-top: 2px; display: flex; align-items: center; gap: 6px; font-size: 11px; color: var(--jio-text-2); }
 
     .fav-btn {
       background: transparent;
       border: none;
-      color: var(--text-3);
+      color: var(--jio-text-3);
       cursor: pointer;
       font-size: 16px;
       padding: 4px;
-      line-height: 1;
     }
-    .fav-btn.is-fav { color: var(--amber); }
+    .fav-btn.is-fav { color: var(--jio-red); }
 
     /* Modal */
     .modal-backdrop {
       position: fixed;
       inset: 0;
       z-index: 80;
-      background: rgba(4, 6, 11, 0.78);
-      backdrop-filter: blur(8px);
+      background: rgba(5, 7, 14, 0.78);
+      backdrop-filter: blur(6px);
       display: none;
       align-items: center;
       justify-content: center;
       padding: 18px;
     }
-
     .modal-backdrop.open { display: flex; }
 
     .modal {
       width: 100%;
       max-width: 560px;
-      background: var(--surface);
-      border: 1px solid var(--border-hi);
-      border-radius: 20px;
+      background: var(--jio-surface);
+      border: 1px solid var(--jio-border);
+      border-radius: 18px;
       padding: 20px;
       display: flex;
       flex-direction: column;
       gap: 14px;
-      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
     }
-
-    .modal-head {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-    }
-
+    .modal-head { display: flex; align-items: center; justify-content: space-between; }
     .modal-head h2 { margin: 0; font-size: 18px; }
-
     .url-box {
-      background: var(--bg);
-      border: 1px solid var(--border);
-      border-radius: 12px;
+      background: var(--jio-bg);
+      border: 1px solid var(--jio-border);
+      border-radius: 10px;
       padding: 12px;
       display: flex;
       flex-direction: column;
       gap: 8px;
     }
-
-    .url-box label { font-size: 12px; font-weight: 700; color: var(--text-2); }
-    .url-box code {
-      font-size: 12.5px;
-      color: var(--cyan);
-      word-break: break-all;
-      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-    }
-
+    .url-box label { font-size: 12px; font-weight: 700; color: var(--jio-text-2); }
+    .url-box code { font-size: 12.5px; color: #7ca7ff; word-break: break-all; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
     .url-actions { display: flex; gap: 8px; flex-wrap: wrap; }
 
     .toast {
@@ -584,97 +517,105 @@
       bottom: 22px;
       left: 50%;
       transform: translateX(-50%) translateY(16px);
-      background: var(--surface-hi);
-      border: 1px solid var(--border-hi);
-      color: var(--text);
+      background: var(--jio-surface-hi);
+      border: 1px solid rgba(229, 9, 20, 0.5);
+      color: var(--jio-text);
       padding: 10px 18px;
-      border-radius: var(--radius-pill);
+      border-radius: 999px;
       font-size: 13px;
       font-weight: 600;
       opacity: 0;
       pointer-events: none;
-      transition: all 0.22s ease;
+      transition: all 0.2s ease;
       z-index: 100;
     }
     .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
   </style>
 </head>
 <body>
-  <div class="app">
-    <header class="topbar">
-      <div class="brand">
-        <div class="brand-mark" aria-hidden="true">
-          <svg viewBox="0 0 24 24"><path d="M8 5.14v13.72a1 1 0 0 0 1.53.85l10.67-6.86a1 1 0 0 0 0-1.7L9.53 4.29A1 1 0 0 0 8 5.14Z"/></svg>
-        </div>
-        <div>
-          <div class="brand-title">Plus<span>TV</span> Web</div>
-          <div class="brand-tag"><span class="live-dot"></span><span id="serverStatusText">Connected to PlusTV Android Server</span></div>
-        </div>
-      </div>
+  <header class="jio-topbar">
+    <div class="jio-brand">
+      <div class="jio-circle">TV</div>
+      <div class="jio-title">Plus<span>TV</span></div>
+    </div>
 
-      <div class="top-actions">
-        <span class="pill" id="channelCountPill">Loading…</span>
-        <button class="btn cyan" id="openVlcModalBtn">VLC / M3U</button>
-        <button class="btn" id="reloadListBtn">Refresh</button>
-      </div>
-    </header>
+    <div class="jio-search-box">
+      <input id="searchInput" type="search" placeholder="Search live channels, EPG shows, sports, news…" autocomplete="off" />
+    </div>
 
-    <main class="workspace">
-      <section class="player-column">
-        <div class="player-card">
-          <div class="video-stage">
-            <video id="videoPlayer" controls autoplay playsinline></video>
-            <div id="stageOverlay" class="stage-overlay">
-              <div id="overlaySpinner" class="spinner" style="display:none;"></div>
-              <div id="overlayTitle" class="overlay-title">Select a Channel to Watch Live</div>
-              <div id="overlaySub" class="overlay-sub">Click any channel on the right to stream directly inside your web browser with automatic header &amp; cookie proxying.</div>
-              <div id="drmHelpBox" class="drm-help-box" style="display:none;"></div>
-              <div id="overlayActions" style="display:none; gap:8px; margin-top:4px;">
-                <button class="btn primary" id="retryBtn">Retry Stream</button>
-                <button class="btn" id="copyStreamBtn">Copy Stream URL</button>
+    <div class="top-actions">
+      <span class="count-pill" id="channelCountPill">Loading…</span>
+      <button class="btn" id="openVlcModalBtn">VLC / M3U</button>
+      <button class="btn primary" id="reloadListBtn">Refresh</button>
+    </div>
+  </header>
+
+  <main class="workspace">
+    <section>
+      <div class="player-card">
+        <div class="video-stage">
+          <video id="videoPlayer" controls autoplay playsinline></video>
+          <div id="stageOverlay" class="stage-overlay">
+            <div id="overlaySpinner" class="spinner" style="display:none;"></div>
+            <div id="overlayTitle" class="overlay-title">Select a Live TV Channel</div>
+            <div id="overlaySub" class="overlay-sub">Click any channel on the right to watch live and view its full JioTV EPG program schedule below.</div>
+            <div id="drmHelpBox" class="drm-help-box" style="display:none;"></div>
+            <div id="overlayActions" style="display:none; gap:8px; margin-top:4px;">
+              <button class="btn primary" id="retryBtn">Retry Stream</button>
+              <button class="btn" id="copyStreamBtn">Copy Stream URL</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="player-meta">
+          <div class="now-playing">
+            <img id="npLogo" class="np-logo" src="" alt="" referrerpolicy="no-referrer" style="display:none;" />
+            <div style="min-width:0;">
+              <div id="npTitle" class="np-title">PlusTV Live TV &amp; EPG</div>
+              <div class="np-sub">
+                <span id="npLiveBadge" class="badge live" style="display:none;">LIVE</span>
+                <span id="npFormatBadge" class="badge src" style="display:none;">HLS</span>
+                <span id="npCategory">Connected to PlusTV Android Server</span>
               </div>
             </div>
           </div>
 
-          <div class="player-meta">
-            <div class="now-playing">
-              <img id="npLogo" class="np-logo" src="" alt="" referrerpolicy="no-referrer" style="display:none;" />
-              <div class="np-info">
-                <div id="npTitle" class="np-title">PlusTV Live Web Player</div>
-                <div class="np-sub">
-                  <span id="npLiveBadge" class="badge live" style="display:none;">LIVE</span>
-                  <span id="npFormatBadge" class="badge src" style="display:none;">HLS</span>
-                  <span id="npCategory">Ready to stream</span>
-                </div>
-              </div>
-            </div>
-
-            <div class="controls-bar">
-              <button class="btn" id="prevBtn" title="Previous Channel">Prev</button>
-              <button class="btn" id="nextBtn" title="Next Channel">Next</button>
-              <select id="qualitySelect" class="ctrl-select" style="display:none;" aria-label="Video Quality"></select>
-              <select id="audioSelect" class="ctrl-select" style="display:none;" aria-label="Audio Language"></select>
-              <button class="btn" id="refreshStreamBtn" title="Refresh Token">Refresh</button>
-            </div>
+          <div class="controls-bar">
+            <button class="btn" id="prevBtn">Prev</button>
+            <button class="btn" id="nextBtn">Next</button>
+            <select id="qualitySelect" class="ctrl-select" style="display:none;" aria-label="Video Quality"></select>
+            <select id="audioSelect" class="ctrl-select" style="display:none;" aria-label="Audio Language"></select>
+            <button class="btn primary" id="refreshStreamBtn">Refresh</button>
           </div>
         </div>
-      </section>
+      </div>
 
-      <aside class="directory-card">
-        <div class="search-box">
-          <input id="searchInput" type="search" placeholder="Search channels, sports, news, movies…" autocomplete="off" />
+      <!-- JioTV Live EPG Schedule Panel -->
+      <div class="epg-panel">
+        <div class="epg-panel-head">
+          <div class="epg-panel-title">TV Guide (EPG) <span id="epgChannelLabel" style="color:var(--jio-text-2);font-weight:600;font-size:13px;"></span></div>
+          <div class="epg-day-group">
+            <button class="epg-day-pill" data-offset="-1">Yesterday</button>
+            <button class="epg-day-pill active" data-offset="0">Today</button>
+            <button class="epg-day-pill" data-offset="1">Tomorrow</button>
+          </div>
         </div>
-        <div id="categoryBar" class="cats-strip"></div>
-        <div class="filter-row">
-          <span id="visibleCount">0 channels</span>
-          <label><input type="checkbox" id="onlyHlsToggle" /> Direct HLS / VLC only</label>
+        <div id="epgTimeline" class="epg-timeline-row">
+          <div style="color:var(--jio-text-2);font-size:13px;">Select a channel to view its live &amp; upcoming program schedule.</div>
         </div>
-        <div id="channelList" class="channel-list"></div>
-      </aside>
-    </main>
-  </div>
+      </div>
+    </section>
 
-  <!-- VLC / M3U Modal -->
+    <aside class="directory-card">
+      <div id="categoryBar" class="cats-strip"></div>
+      <div class="filter-row">
+        <span id="visibleCount">0 channels</span>
+        <label><input type="checkbox" id="onlyHlsToggle" /> Direct HLS / VLC only</label>
+      </div>
+      <div id="channelList" class="channel-list"></div>
+    </aside>
+  </main>
+
   <div id="vlcModal" class="modal-backdrop">
     <div class="modal">
       <div class="modal-head">
@@ -693,12 +634,12 @@
         <label>All Channels Playlist (Full M3U + Kodi ClearKey)</label>
         <code id="allM3uCode"></code>
         <div class="url-actions">
-          <button class="btn cyan" id="copyAllM3uBtn">Copy URL</button>
+          <button class="btn" id="copyAllM3uBtn">Copy URL</button>
           <a class="btn" href="/playlist.m3u" download="plustv-all.m3u">Download .m3u</a>
         </div>
       </div>
-      <div style="font-size:12px;color:var(--text-2);line-height:1.5;">
-        In PC VLC: Press <strong>Ctrl + N</strong> (Open Network Stream), paste the URL above, click <strong>Play</strong>, and press <strong>Ctrl + L</strong> to open the channel playlist.
+      <div style="font-size:12px;color:var(--jio-text-2);line-height:1.5;">
+        In PC VLC: Press <strong>Ctrl + N</strong> (Open Network Stream), paste the URL above, click <strong>Play</strong>, and press <strong>Ctrl + L</strong> to open the playlist.
       </div>
     </div>
   </div>
@@ -709,7 +650,9 @@
     const FAV_KEY = "plustv_web_favs";
     let channels = [];
     let filteredChannels = [];
+    let epgSummary = {};
     let activeChannel = null;
+    let activeEpgOffset = 0;
     let selectedCategory = "All";
     let searchQuery = "";
     let onlyHls = false;
@@ -741,6 +684,8 @@
     const qualitySelect = document.getElementById("qualitySelect");
     const audioSelect = document.getElementById("audioSelect");
 
+    const epgChannelLabel = document.getElementById("epgChannelLabel");
+    const epgTimeline = document.getElementById("epgTimeline");
     const channelListEl = document.getElementById("channelList");
     const categoryBarEl = document.getElementById("categoryBar");
     const searchInputEl = document.getElementById("searchInput");
@@ -782,9 +727,7 @@
       } catch (_) {}
     }
 
-    function channelKey(ch) {
-      return String(ch.id || ch.index);
-    }
+    function channelKey(ch) { return String(ch.id || ch.index); }
 
     function monogram(name) {
       const words = String(name || "TV").trim().split(/\s+/).filter(Boolean);
@@ -810,6 +753,56 @@
       }
     }
 
+    async function loadEpgSummary() {
+      try {
+        const res = await fetch("/api/epg", { cache: "no-store" });
+        const data = await res.json();
+        if (data && typeof data === "object") {
+          epgSummary = data;
+          renderChannelList();
+        }
+      } catch (_) {}
+    }
+
+    async function loadChannelEpg(ch, dayOffset) {
+      if (!ch) return;
+      epgChannelLabel.textContent = "• " + ch.name;
+      if (!ch.id) {
+        epgTimeline.innerHTML = '<div style="color:var(--jio-text-2);font-size:13px;">No EPG ID available for this channel.</div>';
+        return;
+      }
+      epgTimeline.innerHTML = '<div style="color:var(--jio-text-2);font-size:13px;">Loading TV Guide schedule…</div>';
+      try {
+        const res = await fetch(`/api/epg?channel_id=${encodeURIComponent(ch.id)}&offset=${dayOffset}`, { cache: "no-store" });
+        const data = await res.json();
+        const list = Array.isArray(data.programs) ? data.programs : [];
+        if (list.length === 0) {
+          epgTimeline.innerHTML = '<div style="color:var(--jio-text-2);font-size:13px;">No schedule entries available for this day.</div>';
+          return;
+        }
+        const now = Date.now();
+        epgTimeline.innerHTML = "";
+        const frag = document.createDocumentFragment();
+        list.forEach(p => {
+          const isLive = dayOffset === 0 && p.startMs && p.endMs && (now >= p.startMs && now < p.endMs);
+          const card = document.createElement("div");
+          card.className = "epg-card" + (isLive ? " is-live" : "");
+          card.innerHTML = `
+            <div class="epg-card-time">
+              ${isLive ? '<span class="badge live">ON AIR</span>' : ""}
+              <span>${escapeHtml((p.startLabel || "") + (p.endLabel ? " – " + p.endLabel : ""))}</span>
+            </div>
+            <div class="epg-card-title">${escapeHtml(p.title)}</div>
+            ${p.description ? '<div class="epg-card-desc">' + escapeHtml(p.description) + '</div>' : ""}
+          `;
+          frag.appendChild(card);
+        });
+        epgTimeline.appendChild(frag);
+      } catch (_) {
+        epgTimeline.innerHTML = '<div style="color:var(--jio-text-2);font-size:13px;">Could not fetch EPG schedule.</div>';
+      }
+    }
+
     async function destroyActivePlayer() {
       if (refreshTimer) {
         clearTimeout(refreshTimer);
@@ -819,18 +812,9 @@
       audioSelect.style.display = "none";
       videoEl.onloadedmetadata = null;
       videoEl.onerror = null;
-      if (dashPlayer) {
-        try { dashPlayer.reset(); } catch (_) {}
-        dashPlayer = null;
-      }
-      if (hlsInstance) {
-        try { hlsInstance.destroy(); } catch (_) {}
-        hlsInstance = null;
-      }
-      if (shakaPlayer) {
-        try { await shakaPlayer.destroy(); } catch (_) {}
-        shakaPlayer = null;
-      }
+      if (dashPlayer) { try { dashPlayer.reset(); } catch (_) {} dashPlayer = null; }
+      if (hlsInstance) { try { hlsInstance.destroy(); } catch (_) {} hlsInstance = null; }
+      if (shakaPlayer) { try { await shakaPlayer.destroy(); } catch (_) {} shakaPlayer = null; }
       videoEl.pause();
       videoEl.removeAttribute("src");
       videoEl.load();
@@ -849,7 +833,6 @@
         } else {
           qualitySelect.style.display = "none";
         }
-
         const audioTracks = player.getTracksFor("audio") || [];
         if (audioTracks.length > 1) {
           audioSelect.innerHTML = audioTracks.map((t, i) => {
@@ -874,7 +857,6 @@
         } else {
           qualitySelect.style.display = "none";
         }
-
         const langs = Array.from(new Set(tracks.map(t => t.language).filter(l => l && l !== "und")));
         if (langs.length > 1) {
           audioSelect.innerHTML = langs.map(l => `<option value="${l}">Audio: ${l.toUpperCase()}</option>`).join("");
@@ -890,6 +872,7 @@
       const sessionId = ++playSessionId;
       activeChannel = ch;
       renderChannelList();
+      loadChannelEpg(ch, activeEpgOffset);
 
       npTitle.textContent = ch.name;
       npCategory.textContent = ch.cat || "Live TV";
@@ -913,9 +896,7 @@
         const res = await fetch(`/api/resolve?id=${ch.index}${forceRefresh ? "&refresh=1" : ""}`, { cache: "no-store" });
         const data = await res.json();
         if (sessionId !== playSessionId) return;
-        if (!res.ok || !data.ok) {
-          throw new Error(data.error || "Unable to resolve channel stream");
-        }
+        if (!res.ok || !data.ok) throw new Error(data.error || "Unable to resolve channel stream");
 
         const fullStreamUrl = new URL(data.streamUrl, window.location.origin).toString();
         const serverDecrypted = !!data.serverDecrypted;
@@ -926,7 +907,6 @@
           (serverDecrypted ? " • DIRECT" : (needsBrowserEme ? " • DRM" : ""));
         npCategory.textContent = (ch.cat || "Live TV") + (data.sourceLabel ? " • " + data.sourceLabel : "");
 
-        // Update URL query ?ch=<idx> for bookmarking/direct sharing
         try {
           const u = new URL(window.location.href);
           u.searchParams.set("ch", String(ch.index));
@@ -947,12 +927,11 @@
           if (p && typeof p.catch === "function") {
             p.catch(() => {
               if (sessionId !== playSessionId) return;
-              // Browser autoplay policy blocked unmuted autoplay -> start muted and notify user
               videoEl.muted = true;
               videoEl.play().then(() => {
                 showToast("Playing muted — tap video volume to unmute");
               }).catch(() => {
-                setOverlay("error", "Tap Play to Start " + ch.name, "Your browser blocked automatic playback. Click Retry / Play below.");
+                setOverlay("error", "Tap Play to Start " + ch.name, "Your browser blocked automatic playback. Click Retry below.");
               });
             });
           }
@@ -962,7 +941,6 @@
         const canDashJs = hasMse && typeof dashjs !== "undefined" && typeof dashjs.MediaPlayer === "function";
         const canShaka = typeof shaka !== "undefined" && shaka.Player && shaka.Player.isBrowserSupported();
 
-        // 1) DASH playback: prefer dash.js on plain HTTP (requires MSE only, never fails Chrome's HTTP EME check!)
         if (data.isDash && !needsBrowserEme && canDashJs && engineOverride !== "shaka") {
           const player = dashjs.MediaPlayer().create();
           dashPlayer = player;
@@ -1005,14 +983,8 @@
             const msg = (errObj && (errObj.message || errObj.code))
               ? `dash.js (${errObj.code || "err"}): ${errObj.message || "stream error"}`
               : "DASH stream playback error";
-            if (!started && canShaka) {
-              playChannel(ch, forceRefresh, "shaka");
-              return;
-            }
-            if (!forceRefresh) {
-              playChannel(ch, true, null);
-              return;
-            }
+            if (!started && canShaka) { playChannel(ch, forceRefresh, "shaka"); return; }
+            if (!forceRefresh) { playChannel(ch, true, null); return; }
             handlePlaybackError(ch, msg, false);
           });
 
@@ -1020,41 +992,23 @@
           return;
         }
 
-        // 2) Shaka Player (fallback for DASH, or when browser EME ClearKey is required)
         if ((data.isDash || needsBrowserEme) && canShaka) {
           const player = new shaka.Player();
           await player.attach(videoEl);
-          if (sessionId !== playSessionId) {
-            try { await player.destroy(); } catch (_) {}
-            return;
-          }
+          if (sessionId !== playSessionId) { try { await player.destroy(); } catch (_) {} return; }
           shakaPlayer = player;
-
           const cfg = {
-            streaming: {
-              bufferingGoal: 16,
-              rebufferingGoal: 2,
-              retryParameters: { maxAttempts: 4, baseDelay: 700, backoffFactor: 2 },
-            },
-            manifest: {
-              retryParameters: { maxAttempts: 3, baseDelay: 600, backoffFactor: 2 },
-            },
+            streaming: { bufferingGoal: 16, rebufferingGoal: 2, retryParameters: { maxAttempts: 4, baseDelay: 700, backoffFactor: 2 } },
+            manifest: { retryParameters: { maxAttempts: 3, baseDelay: 600, backoffFactor: 2 } },
           };
-          if (needsBrowserEme) {
-            cfg.drm = { clearKeys: clearKeys };
-          }
+          if (needsBrowserEme) cfg.drm = { clearKeys: clearKeys };
           player.configure(cfg);
-
           player.addEventListener("error", (ev) => {
             if (sessionId !== playSessionId) return;
             const err = ev.detail || {};
-            if (!forceRefresh && (err.code === 1001 || err.code === 1002)) {
-              playChannel(ch, true, engineOverride);
-              return;
-            }
+            if (!forceRefresh && (err.code === 1001 || err.code === 1002)) { playChannel(ch, true, engineOverride); return; }
             handlePlaybackError(ch, err.message || ("Shaka error code " + err.code), needsBrowserEme);
           });
-
           await player.load(fullStreamUrl);
           if (sessionId !== playSessionId) return;
           populateShakaTracks(player);
@@ -1064,14 +1018,10 @@
         }
 
         if (data.isDash) {
-          const reason = !hasMse
-            ? "This browser does not support MediaSource (MSE) for DASH playback. Please use Chrome, Edge, or Firefox, or open in VLC."
-            : "DASH player library could not load (check PC internet access for CDN scripts), or browser blocked playback.";
-          handlePlaybackError(ch, reason, needsBrowserEme);
+          handlePlaybackError(ch, "Browser cannot play DASH streams here. Use Chrome, Edge, Firefox, or VLC.", needsBrowserEme);
           return;
         }
 
-        // 3) HLS.js for HLS streams on Chrome/Edge/Firefox
         if (typeof Hls !== "undefined" && Hls.isSupported()) {
           const hls = new Hls({
             enableWorker: true,
@@ -1084,7 +1034,6 @@
           hlsInstance = hls;
           let netRetries = 0;
           let mediaRetries = 0;
-
           hls.loadSource(fullStreamUrl);
           hls.attachMedia(videoEl);
           hls.on(Hls.Events.MANIFEST_PARSED, () => {
@@ -1099,33 +1048,17 @@
           });
           hls.on(Hls.Events.ERROR, (_, errData) => {
             if (sessionId !== playSessionId || !errData || !errData.fatal) return;
-            if (errData.type === Hls.ErrorTypes.NETWORK_ERROR && netRetries < 2) {
-              netRetries++;
-              hls.startLoad();
-              return;
-            }
-            if (errData.type === Hls.ErrorTypes.MEDIA_ERROR && mediaRetries < 2) {
-              mediaRetries++;
-              hls.recoverMediaError();
-              return;
-            }
-            if (!forceRefresh && errData.type === Hls.ErrorTypes.NETWORK_ERROR) {
-              playChannel(ch, true);
-              return;
-            }
+            if (errData.type === Hls.ErrorTypes.NETWORK_ERROR && netRetries < 2) { netRetries++; hls.startLoad(); return; }
+            if (errData.type === Hls.ErrorTypes.MEDIA_ERROR && mediaRetries < 2) { mediaRetries++; hls.recoverMediaError(); return; }
+            if (!forceRefresh && errData.type === Hls.ErrorTypes.NETWORK_ERROR) { playChannel(ch, true); return; }
             const httpCode = errData.response && errData.response.code ? ` (HTTP ${errData.response.code})` : "";
             handlePlaybackError(ch, `HLS ${errData.details || "stream error"}${httpCode}`, false);
           });
           return;
         }
 
-        // 4) Native Safari / browser HLS playback fallback
         videoEl.src = fullStreamUrl;
-        videoEl.onloadedmetadata = () => {
-          if (sessionId !== playSessionId) return;
-          setOverlay("hidden");
-          startVideoPlayback();
-        };
+        videoEl.onloadedmetadata = () => { if (sessionId !== playSessionId) return; setOverlay("hidden"); startVideoPlayback(); };
         videoEl.onerror = () => {
           if (sessionId !== playSessionId) return;
           const code = videoEl.error ? ` (media error ${videoEl.error.code})` : "";
@@ -1140,11 +1073,7 @@
     function handlePlaybackError(ch, message, isDrmStream) {
       let drmTip = "";
       if (isDrmStream && !window.isSecureContext) {
-        drmTip = `<strong>Encrypted ClearKey DRM Channel on HTTP:</strong> Chrome/Edge disables browser ClearKey DRM on non-HTTPS LAN IPs.<br/>` +
-          `To play ClearKey channels in PC Chrome:<br/>` +
-          `1) Open <code>chrome://flags/#unsafely-treat-insecure-origin-as-secure</code><br/>` +
-          `2) Enable it &amp; add <code>${window.location.origin}</code>, then relaunch Chrome.<br/>` +
-          `<em>(All HLS &amp; server-decrypted channels play immediately without changing any flag!)</em>`;
+        drmTip = `<strong>Encrypted ClearKey DRM Channel on HTTP:</strong> Enable <code>chrome://flags/#unsafely-treat-insecure-origin-as-secure</code> for <code>${window.location.origin}</code>.`;
       }
       setOverlay("error", "Playback Interrupted — " + ch.name, message, drmTip);
     }
@@ -1177,13 +1106,17 @@
         if (onlyHls && !ch.vlcReady) return false;
         if (selectedCategory === "Favorites" && !favoriteIds.has(channelKey(ch))) return false;
         if (selectedCategory !== "All" && selectedCategory !== "Favorites" && ch.cat !== selectedCategory) return false;
-        if (q && !(ch.name.toLowerCase().includes(q) || ch.cat.toLowerCase().includes(q) || String(ch.id).toLowerCase().includes(q))) {
-          return false;
+        if (q) {
+          const e = ch.id ? epgSummary[String(ch.id)] : null;
+          const epgStr = e ? String(e.title || "").toLowerCase() : "";
+          if (!(ch.name.toLowerCase().includes(q) || ch.cat.toLowerCase().includes(q) || String(ch.id).toLowerCase().includes(q) || epgStr.includes(q))) {
+            return false;
+          }
         }
         return true;
       });
 
-      visibleCountEl.textContent = filteredChannels.length + " shown";
+      visibleCountEl.textContent = filteredChannels.length + " live channels";
       channelListEl.innerHTML = "";
 
       const frag = document.createDocumentFragment();
@@ -1191,6 +1124,7 @@
         const key = channelKey(ch);
         const isFav = favoriteIds.has(key);
         const isActive = activeChannel && activeChannel.index === ch.index;
+        const epg = ch.id ? epgSummary[String(ch.id)] : null;
 
         const row = document.createElement("div");
         row.className = "ch-item" + (isActive ? " active" : "");
@@ -1203,13 +1137,18 @@
           ? '<span class="badge hls">HLS</span>'
           : '<span class="badge src">DASH</span>';
 
+        const epgLine = epg && epg.title
+          ? `<div class="ch-epg-line">● ${escapeHtml(epg.title)}${epg.start ? " (" + escapeHtml(epg.start) + ")" : ""}</div>`
+          : "";
+
         row.innerHTML = `
           ${logoNode}
           <div class="ch-info">
             <div class="ch-name">${escapeHtml(ch.name)}</div>
+            ${epgLine}
             <div class="ch-meta"><span>${escapeHtml(ch.cat)}</span>${techBadge}</div>
           </div>
-          <button class="fav-btn ${isFav ? "is-fav" : ""}" title="Toggle Favorite">${isFav ? "★" : "☆"}</button>
+          <button class="fav-btn ${isFav ? "is-fav" : ""}" title="Toggle Favorite">${isFav ? "♥" : "♡"}</button>
         `;
 
         row.querySelector(".fav-btn").addEventListener("click", (e) => {
@@ -1234,10 +1173,7 @@
     function stepChannel(delta) {
       const pool = filteredChannels.length > 0 ? filteredChannels : channels;
       if (pool.length === 0) return;
-      if (!activeChannel) {
-        playChannel(pool[0], false);
-        return;
-      }
+      if (!activeChannel) { playChannel(pool[0], false); return; }
       const pos = pool.findIndex(c => c.index === activeChannel.index);
       const nextIdx = pos === -1 ? 0 : (pos + delta + pool.length) % pool.length;
       playChannel(pool[nextIdx], false);
@@ -1255,8 +1191,8 @@
         allM3uCode.textContent = `${base}/playlist.m3u`;
         renderCategories();
         renderChannelList();
+        loadEpgSummary();
 
-        // Auto-play requested ?ch=<idx> channel directly if present in URL
         const params = new URLSearchParams(window.location.search);
         const requestedCh = params.get("ch");
         if (requestedCh !== null && !activeChannel) {
@@ -1305,26 +1241,23 @@
       }
     });
 
-    searchInputEl.addEventListener("input", (e) => {
-      searchQuery = e.target.value || "";
-      renderChannelList();
+    document.querySelectorAll(".epg-day-pill").forEach(btn => {
+      btn.addEventListener("click", () => {
+        activeEpgOffset = parseInt(btn.getAttribute("data-offset"), 10);
+        document.querySelectorAll(".epg-day-pill").forEach(b => b.classList.toggle("active", b === btn));
+        if (activeChannel) loadChannelEpg(activeChannel, activeEpgOffset);
+      });
     });
-    onlyHlsEl.addEventListener("change", (e) => {
-      onlyHls = e.target.checked;
-      renderChannelList();
-    });
+
+    searchInputEl.addEventListener("input", (e) => { searchQuery = e.target.value || ""; renderChannelList(); });
+    onlyHlsEl.addEventListener("change", (e) => { onlyHls = e.target.checked; renderChannelList(); });
 
     document.getElementById("prevBtn").addEventListener("click", () => stepChannel(-1));
     document.getElementById("nextBtn").addEventListener("click", () => stepChannel(1));
     document.getElementById("refreshStreamBtn").addEventListener("click", () => activeChannel && playChannel(activeChannel, true));
     document.getElementById("retryBtn").addEventListener("click", () => activeChannel && playChannel(activeChannel, true));
-    document.getElementById("copyStreamBtn").addEventListener("click", () => {
-      if (activeChannel) copyText(window.location.origin + activeChannel.streamPath);
-    });
-    document.getElementById("reloadListBtn").addEventListener("click", () => {
-      loadChannels();
-      showToast("Channel list refreshed");
-    });
+    document.getElementById("copyStreamBtn").addEventListener("click", () => { if (activeChannel) copyText(window.location.origin + activeChannel.streamPath); });
+    document.getElementById("reloadListBtn").addEventListener("click", () => { loadChannels(); showToast("Channels & EPG refreshed"); });
 
     document.getElementById("openVlcModalBtn").addEventListener("click", () => vlcModal.classList.add("open"));
     document.getElementById("closeVlcModalBtn").addEventListener("click", () => vlcModal.classList.remove("open"));

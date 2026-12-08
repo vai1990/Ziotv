@@ -40,6 +40,7 @@ import androidx.lifecycle.lifecycleScope
 import com.example.server.LocalServerState
 import com.example.stream.Channel
 import com.example.stream.ChannelRepository
+import com.example.stream.EpgRepository
 import com.example.ui.theme.ObsidianBg
 import com.example.ui.theme.PlusTvTheme
 import kotlinx.coroutines.Dispatchers
@@ -49,16 +50,22 @@ import kotlinx.coroutines.withContext
 class MainActivity : ComponentActivity() {
 
     private lateinit var channelRepository: ChannelRepository
+    private lateinit var epgRepository: EpgRepository
     @Volatile
     private var activeWebView: WebView? = null
     @Volatile
     private var lastNativeChannelsJson: String = ""
     @Volatile
     private var lastNativeErrorDetail: String = ""
+    @Volatile
+    private var lastEpgSummaryJson: String = "{}"
+    @Volatile
+    private var lastChannelEpgJson: String = "{}"
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         channelRepository = ChannelRepository(this)
+        epgRepository = EpgRepository(this)
 
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(AndroidColor.TRANSPARENT),
@@ -186,6 +193,50 @@ class MainActivity : ComponentActivity() {
         }
 
         @JavascriptInterface
+        fun requestEpgSummaryAsync(forceRefresh: Boolean) {
+            lifecycleScope.launch(Dispatchers.IO) {
+                val summary = runCatching {
+                    epgRepository.buildNowNextSummaryJson(forceRefresh)
+                }.getOrDefault("{}")
+                lastEpgSummaryJson = summary
+                withContext(Dispatchers.Main) {
+                    activeWebView?.evaluateJavascript(
+                        "window.onEpgSummaryLoaded && window.onEpgSummaryLoaded();",
+                        null,
+                    )
+                }
+            }
+        }
+
+        @JavascriptInterface
+        fun getLastEpgSummaryJson(): String {
+            return lastEpgSummaryJson
+        }
+
+        @JavascriptInterface
+        fun requestChannelEpgAsync(channelId: String?, dayOffset: Int) {
+            val cleanId = channelId.orEmpty().trim()
+            lifecycleScope.launch(Dispatchers.IO) {
+                val scheduleJson = runCatching {
+                    epgRepository.fetchChannelScheduleJson(cleanId, dayOffset)
+                }.getOrDefault("{\"ok\":false,\"programs\":[]}")
+                lastChannelEpgJson = scheduleJson
+                val escapedId = cleanId.replace("'", "\\'")
+                withContext(Dispatchers.Main) {
+                    activeWebView?.evaluateJavascript(
+                        "window.onChannelEpgLoaded && window.onChannelEpgLoaded('$escapedId', $dayOffset);",
+                        null,
+                    )
+                }
+            }
+        }
+
+        @JavascriptInterface
+        fun getLastChannelEpgJson(): String {
+            return lastChannelEpgJson
+        }
+
+        @JavascriptInterface
         fun openServer() {
             runOnUiThread {
                 startActivity(Intent(this@MainActivity, ServerActivity::class.java))
@@ -275,7 +326,7 @@ private fun PortalWebViewScreen(
                 .testTag("portal_webview"),
             factory = { context ->
                 WebView(context).apply {
-                    setBackgroundColor(AndroidColor.parseColor("#090C14"))
+                    setBackgroundColor(AndroidColor.parseColor("#0C0F1A"))
                     overScrollMode = WebView.OVER_SCROLL_NEVER
                     settings.apply {
                         javaScriptEnabled = true
