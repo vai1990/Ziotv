@@ -12,6 +12,7 @@ import com.example.stream.ResolvedStreamConfig
 import com.example.stream.ResolverProvider
 import com.example.stream.StreamOkHttpFactory
 import com.example.stream.StreamResolutionOutcome
+import com.example.update.AppUpdateManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -59,6 +60,7 @@ class PlaylistHttpServer(
     private val appContext = context.applicationContext
     private val channelRepository = ChannelRepository(appContext)
     private val epgRepository = EpgRepository(appContext)
+    private val appUpdateManager = AppUpdateManager(appContext)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     private val proxyClient: OkHttpClient = OkHttpClient.Builder()
@@ -283,6 +285,12 @@ class PlaylistHttpServer(
                         epgRepository.buildNowNextSummaryJson(force)
                     }
                     sendTextResponse(output, 200, "OK", "application/json; charset=utf-8", json, headOnly)
+                }
+
+                path == "/api/update" -> {
+                    val force = queryParams["refresh"] == "1"
+                    val info = appUpdateManager.checkForUpdate(forceRefresh = force)
+                    sendTextResponse(output, 200, "OK", "application/json; charset=utf-8", info.toJsonString(), headOnly)
                 }
 
                 path == "/api/resolve" -> {

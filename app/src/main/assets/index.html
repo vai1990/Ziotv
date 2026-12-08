@@ -199,6 +199,91 @@
       display: block;
     }
 
+    .update-dot {
+      position: absolute;
+      top: 7px;
+      right: 6px;
+      width: 9px;
+      height: 9px;
+      border-radius: 50%;
+      background: var(--jio-red);
+      border: 1.5px solid var(--jio-bg);
+      display: none;
+      animation: pulse 1.5s infinite;
+    }
+
+    .jio-icon-btn.has-update .update-dot {
+      display: block;
+    }
+
+    .jio-update-banner {
+      display: none;
+      margin: 10px 12px 2px;
+      padding: 11px 12px;
+      border-radius: 14px;
+      background: linear-gradient(135deg, rgba(229, 9, 20, 0.22) 0%, rgba(46, 107, 255, 0.2) 100%);
+      border: 1px solid rgba(229, 9, 20, 0.5);
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    .jio-update-banner.show {
+      display: flex;
+    }
+
+    .jio-update-copy {
+      min-width: 0;
+      flex: 1;
+    }
+
+    .jio-update-title {
+      font-size: 13px;
+      font-weight: 800;
+      color: var(--jio-text);
+    }
+
+    .jio-update-sub {
+      font-size: 11.5px;
+      color: #dbe6ff;
+      margin-top: 2px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .jio-update-actions {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-shrink: 0;
+    }
+
+    .jio-update-cta {
+      height: 32px;
+      padding: 0 12px;
+      border-radius: 999px;
+      border: none;
+      background: var(--jio-red);
+      color: #ffffff;
+      font-size: 11.5px;
+      font-weight: 800;
+      cursor: pointer;
+    }
+
+    .jio-update-dismiss {
+      width: 28px;
+      height: 28px;
+      border-radius: 50%;
+      border: none;
+      background: rgba(255, 255, 255, 0.08);
+      color: var(--jio-text-2);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+    }
+
     @keyframes spin {
       from { transform: rotate(0deg); }
       to { transform: rotate(360deg); }
@@ -1271,6 +1356,12 @@
               <rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/>
             </svg>
           </button>
+          <button class="jio-icon-btn" id="updateBtn" aria-label="Check for app updates" title="Check for Updates">
+            <span class="update-dot"></span>
+            <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 20h14"/>
+            </svg>
+          </button>
           <button class="jio-icon-btn" id="refreshBtn" aria-label="Refresh channels and EPG" title="Refresh">
             <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
               <path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/>
@@ -1305,6 +1396,22 @@
       <nav id="categoryBar" class="jio-chips-strip" aria-label="Channel Genres"></nav>
       <nav id="languageBar" class="jio-lang-strip" aria-label="Languages"></nav>
     </header>
+
+    <!-- Auto-Update Available Banner -->
+    <div id="updateBanner" class="jio-update-banner" role="status" aria-live="polite">
+      <div class="jio-update-copy">
+        <div id="updateBannerTitle" class="jio-update-title">New PlusTV Update Available</div>
+        <div id="updateBannerSub" class="jio-update-sub">Tap Update to get the latest build</div>
+      </div>
+      <div class="jio-update-actions">
+        <button id="updateNowBtn" class="jio-update-cta">Update</button>
+        <button id="updateDismissBtn" class="jio-update-dismiss" aria-label="Dismiss update notice">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
+            <path d="M18 6 6 18M6 6l12 12"/>
+          </svg>
+        </button>
+      </div>
+    </div>
 
     <!-- JioTV Featured Live Hero Banner -->
     <section id="heroSection" class="jio-hero-section" style="display:none;">
@@ -1446,6 +1553,12 @@
     const openSearchBtn = document.getElementById("openSearchBtn");
     const closeSearchBtn = document.getElementById("closeSearchBtn");
     const refreshBtn = document.getElementById("refreshBtn");
+    const updateBtn = document.getElementById("updateBtn");
+    const updateBanner = document.getElementById("updateBanner");
+    const updateBannerTitle = document.getElementById("updateBannerTitle");
+    const updateBannerSub = document.getElementById("updateBannerSub");
+    const updateNowBtn = document.getElementById("updateNowBtn");
+    const updateDismissBtn = document.getElementById("updateDismissBtn");
     const serverBtn = document.getElementById("serverBtn");
     const brandHomeBtn = document.getElementById("brandHomeBtn");
     const syncStatus = document.getElementById("syncStatus");
@@ -1475,6 +1588,8 @@
     const toastEl = document.getElementById("toast");
 
     let toastTimer = null;
+    let latestUpdateInfo = null;
+    let lastAutoSyncAt = Date.now();
 
     window.applySafeAreaInsets = function(topPx, bottomPx) {
       document.documentElement.style.setProperty("--safe-top", (topPx || 0) + "px");
@@ -1485,6 +1600,51 @@
       if (serverBtn) serverBtn.classList.toggle("server-on", !!isRunning);
       if (navServer) navServer.classList.toggle("server-on", !!isRunning);
       if (navServerLabel) navServerLabel.textContent = isRunning ? "Web ON" : "Web / VLC";
+    };
+
+    window.onAppUpdateChecked = function(userInitiated) {
+      if (updateBtn) updateBtn.classList.remove("spinning");
+      try {
+        const raw = (window.AndroidPortal && typeof window.AndroidPortal.getLastUpdateInfoJson === "function")
+          ? window.AndroidPortal.getLastUpdateInfoJson()
+          : "{}";
+        const info = JSON.parse(raw || "{}");
+        latestUpdateInfo = info;
+        if (info && info.updateAvailable) {
+          if (updateBtn) updateBtn.classList.add("has-update");
+          if (updateBannerTitle) {
+            updateBannerTitle.textContent = "Update Ready: v" + (info.latestVersionName || "New") + (info.apkSizeFormatted ? (" • " + info.apkSizeFormatted) : "");
+          }
+          if (updateBannerSub) {
+            updateBannerSub.textContent = info.releaseNotes || ("Tap Update to upgrade from v" + (info.currentVersionName || ""));
+          }
+          if (updateBanner) updateBanner.classList.add("show");
+        } else {
+          if (updateBtn) updateBtn.classList.remove("has-update");
+          if (updateBanner) updateBanner.classList.remove("show");
+          if (userInitiated) {
+            if (info && info.source === "error") {
+              showToast(info.errorMessage || "Unable to check updates right now");
+            } else {
+              const ver = (info && info.currentVersionName) ? ("v" + info.currentVersionName) : "latest";
+              showToast("PlusTV " + ver + " is up to date");
+            }
+          }
+        }
+      } catch (_) {
+        if (userInitiated) showToast("Unable to check updates right now");
+      }
+    };
+
+    window.onAppResumed = function() {
+      const now = Date.now();
+      if ((now - lastAutoSyncAt) > (15 * 60 * 1000)) {
+        lastAutoSyncAt = now;
+        loadData(false);
+        if (window.AndroidPortal && typeof window.AndroidPortal.checkForUpdateAsync === "function") {
+          window.AndroidPortal.checkForUpdateAsync(false, false);
+        }
+      }
     };
 
     window.handleAndroidBack = function() {
@@ -2398,7 +2558,41 @@
       searchInput.focus();
     });
 
-    refreshBtn.addEventListener("click", () => loadData(true));
+    refreshBtn.addEventListener("click", () => {
+      lastAutoSyncAt = Date.now();
+      loadData(true);
+    });
+    if (updateBtn) {
+      updateBtn.addEventListener("click", () => {
+        if (latestUpdateInfo && latestUpdateInfo.updateAvailable && window.AndroidPortal && typeof window.AndroidPortal.openUpdateDialog === "function") {
+          window.AndroidPortal.openUpdateDialog();
+          return;
+        }
+        updateBtn.classList.add("spinning");
+        showToast("Checking for PlusTV updates…");
+        if (window.AndroidPortal && typeof window.AndroidPortal.checkForUpdateAsync === "function") {
+          window.AndroidPortal.checkForUpdateAsync(true, true);
+        } else {
+          updateBtn.classList.remove("spinning");
+          showToast("Auto-update check requires Android app");
+        }
+      });
+    }
+    if (updateNowBtn) {
+      updateNowBtn.addEventListener("click", () => {
+        const url = (latestUpdateInfo && latestUpdateInfo.apkUrl) ? latestUpdateInfo.apkUrl : "";
+        if (window.AndroidPortal && typeof window.AndroidPortal.triggerAppUpdateDownload === "function") {
+          window.AndroidPortal.triggerAppUpdateDownload(url);
+        } else if (url) {
+          window.open(url, "_blank");
+        }
+      });
+    }
+    if (updateDismissBtn) {
+      updateDismissBtn.addEventListener("click", () => {
+        if (updateBanner) updateBanner.classList.remove("show");
+      });
+    }
     if (serverBtn) serverBtn.addEventListener("click", () => setActiveTab("server"));
 
     navHome.addEventListener("click", () => setActiveTab("home"));

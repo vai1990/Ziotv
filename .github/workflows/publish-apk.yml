@@ -84,8 +84,13 @@ jobs:
           EOF
           )
 
+          ASSETS=("apk-distribution/app-debug.apk#app-debug.apk")
+          if [[ -f "apk-distribution/version.json" && -s "apk-distribution/version.json" ]]; then
+            ASSETS+=("apk-distribution/version.json#version.json")
+          fi
+
           gh release create "$RELEASE_TAG" \
-            "apk-distribution/app-debug.apk#app-debug.apk" \
+            "${ASSETS[@]}" \
             --title "Debug APK (${RELEASE_TAG})" \
             --notes "$NOTES" \
             --latest

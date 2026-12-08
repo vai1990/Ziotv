@@ -16,13 +16,31 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.SystemUpdate
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -34,6 +52,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
@@ -43,7 +64,10 @@ import com.example.stream.ChannelRepository
 import com.example.stream.EpgRepository
 import com.example.ui.theme.ObsidianBg
 import com.example.ui.theme.PlusTvTheme
+import com.example.update.AppUpdateInfo
+import com.example.update.AppUpdateManager
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -51,6 +75,8 @@ class MainActivity : ComponentActivity() {
 
     private lateinit var channelRepository: ChannelRepository
     private lateinit var epgRepository: EpgRepository
+    private lateinit var appUpdateManager: AppUpdateManager
+
     @Volatile
     private var activeWebView: WebView? = null
     @Volatile
@@ -61,23 +87,80 @@ class MainActivity : ComponentActivity() {
     private var lastEpgSummaryJson: String = "{}"
     @Volatile
     private var lastChannelEpgJson: String = "{}"
+    @Volatile
+    private var lastUpdateInfoJson: String = "{}"
+
+    private val updateInfoState = MutableStateFlow<AppUpdateInfo?>(null)
+    private val showUpdateDialogState = MutableStateFlow(false)
+    private var dismissedVersionCode: Int = -1
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         channelRepository = ChannelRepository(this)
         epgRepository = EpgRepository(this)
+        appUpdateManager = AppUpdateManager(this)
 
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(AndroidColor.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.dark(AndroidColor.TRANSPARENT),
         )
 
+        // Automatically check GitHub Releases for a newer PlusTV APK on startup
+        triggerUpdateCheck(forceRefresh = false, userInitiated = false)
+
         setContent {
             PlusTvTheme {
+                val updateInfo by updateInfoState.collectAsStateWithLifecycle()
+                val showDialog by showUpdateDialogState.collectAsStateWithLifecycle()
+
                 PortalWebViewScreen(
                     webAppInterface = remember { WebAppInterface() },
                     onWebViewBound = { activeWebView = it },
                     onExitRequested = { finish() },
+                )
+
+                val availableInfo = updateInfo
+                if (showDialog && availableInfo != null && availableInfo.updateAvailable) {
+                    AppUpdateDialog(
+                        info = availableInfo,
+                        onUpdateNow = {
+                            showUpdateDialogState.value = false
+                            appUpdateManager.openUpdateDownload(availableInfo.apkUrl)
+                        },
+                        onViewReleaseNotes = {
+                            appUpdateManager.openReleasePage(availableInfo.releasePageUrl)
+                        },
+                        onDismiss = {
+                            dismissedVersionCode = availableInfo.latestVersionCode
+                            showUpdateDialogState.value = false
+                        },
+                    )
+                }
+            }
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        activeWebView?.evaluateJavascript(
+            "window.onAppResumed && window.onAppResumed();",
+            null,
+        )
+    }
+
+    private fun triggerUpdateCheck(forceRefresh: Boolean, userInitiated: Boolean) {
+        lifecycleScope.launch(Dispatchers.IO) {
+            val info = appUpdateManager.checkForUpdate(forceRefresh = forceRefresh)
+            lastUpdateInfoJson = info.toJsonString()
+            updateInfoState.value = info
+            if (info.updateAvailable && (userInitiated || info.latestVersionCode != dismissedVersionCode)) {
+                showUpdateDialogState.value = true
+            }
+            val initiatedJs = if (userInitiated) "true" else "false"
+            withContext(Dispatchers.Main) {
+                activeWebView?.evaluateJavascript(
+                    "window.onAppUpdateChecked && window.onAppUpdateChecked($initiatedJs);",
+                    null,
                 )
             }
         }
@@ -237,6 +320,47 @@ class MainActivity : ComponentActivity() {
         }
 
         @JavascriptInterface
+        fun getAppVersionName(): String {
+            return BuildConfig.VERSION_NAME
+        }
+
+        @JavascriptInterface
+        fun getAppVersionCode(): Int {
+            return BuildConfig.VERSION_CODE
+        }
+
+        @JavascriptInterface
+        fun checkForUpdateAsync(forceRefresh: Boolean, userInitiated: Boolean) {
+            triggerUpdateCheck(forceRefresh = forceRefresh, userInitiated = userInitiated)
+        }
+
+        @JavascriptInterface
+        fun getLastUpdateInfoJson(): String {
+            return if (lastUpdateInfoJson.length > 2) {
+                lastUpdateInfoJson
+            } else {
+                appUpdateManager.getLastCachedInfo().toJsonString()
+            }
+        }
+
+        @JavascriptInterface
+        fun triggerAppUpdateDownload(url: String?) {
+            runOnUiThread {
+                appUpdateManager.openUpdateDownload(url)
+            }
+        }
+
+        @JavascriptInterface
+        fun openUpdateDialog() {
+            val current = updateInfoState.value
+            if (current != null && current.updateAvailable) {
+                showUpdateDialogState.value = true
+            } else {
+                triggerUpdateCheck(forceRefresh = true, userInitiated = true)
+            }
+        }
+
+        @JavascriptInterface
         fun openServer() {
             runOnUiThread {
                 startActivity(Intent(this@MainActivity, ServerActivity::class.java))
@@ -248,6 +372,117 @@ class MainActivity : ComponentActivity() {
             return LocalServerState.state.value.isRunning
         }
     }
+}
+
+@Composable
+private fun AppUpdateDialog(
+    info: AppUpdateInfo,
+    onUpdateNow: () -> Unit,
+    onViewReleaseNotes: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val sizeText = AppUpdateInfo.formatSize(info.apkSizeBytes)
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        modifier = Modifier.testTag("app_update_dialog"),
+        containerColor = MaterialTheme.colorScheme.surface,
+        titleContentColor = MaterialTheme.colorScheme.onSurface,
+        textContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+        icon = {
+            Icon(
+                imageVector = Icons.Rounded.SystemUpdate,
+                contentDescription = stringResource(R.string.update_dialog_title),
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(32.dp),
+            )
+        },
+        title = {
+            Text(
+                text = stringResource(R.string.update_dialog_title),
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold,
+            )
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = stringResource(
+                                R.string.update_version_transition,
+                                info.currentVersionName,
+                                info.latestVersionName,
+                            ),
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            fontWeight = FontWeight.Bold,
+                        )
+                        if (sizeText.isNotEmpty()) {
+                            Text(
+                                text = sizeText,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.primary,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                        }
+                    }
+                }
+                if (info.releaseNotes.isNotBlank()) {
+                    Text(
+                        text = info.releaseNotes,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                }
+                Text(
+                    text = stringResource(R.string.update_install_hint),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = onUpdateNow,
+                modifier = Modifier.testTag("update_now_button"),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary,
+                ),
+            ) {
+                Text(
+                    text = stringResource(R.string.update_now),
+                    fontWeight = FontWeight.Bold,
+                )
+            }
+        },
+        dismissButton = {
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                TextButton(
+                    onClick = onViewReleaseNotes,
+                    modifier = Modifier.testTag("update_notes_button"),
+                ) {
+                    Text(stringResource(R.string.update_release_page))
+                }
+                TextButton(
+                    onClick = onDismiss,
+                    modifier = Modifier.testTag("update_later_button"),
+                ) {
+                    Text(stringResource(R.string.update_later))
+                }
+            }
+        },
+    )
 }
 
 @SuppressLint("SetJavaScriptEnabled")
@@ -359,6 +594,10 @@ private fun PortalWebViewScreen(
                                 "window.applySafeAreaInsets && window.applySafeAreaInsets(${statusBarDp.toInt()}, ${navBarDp.toInt()});",
                                 null,
                             )
+                            view?.evaluateJavascript(
+                                "window.onAppUpdateChecked && window.onAppUpdateChecked(false);",
+                                null,
+                            )
                         }
                     }
                     loadUrl("file:///android_asset/index.html")
@@ -380,3 +619,4 @@ private fun PortalWebViewScreen(
         }
     }
 }
+
