@@ -1,9 +1,9 @@
 {
-  "versionCode": 7,
-  "versionName": "1.6",
-  "sha256": "1d743452335ed513eb8d20ceef97db4215ba9a49a78d2ac82d0dd32ecf5cd434",
-  "apkSizeBytes": 21830732,
+  "versionCode": 8,
+  "versionName": "1.7",
+  "sha256": "10288ea0462f85cfaeb14a89f511e9820862c98d0cee03728ca3d4bec75af921",
+  "apkSizeBytes": 21831184,
   "apkUrl": "https://github.com/vai1990/Ziotv/releases/latest/download/app-debug.apk",
   "releasePageUrl": "https://github.com/vai1990/Ziotv/releases/latest",
-  "releaseNotes": "Automatic app update check from GitHub Releases, JioTV dark layout & live 3-day EPG guide."
+  "releaseNotes": "Fixed TV Guide schedule drawer & switched EPG directly to avkb.short.gy/jioepg.xml.gz with channel name matching."
 }

@@ -298,16 +298,32 @@ class MainActivity : ComponentActivity() {
 
         @JavascriptInterface
         fun requestChannelEpgAsync(channelId: String?, dayOffset: Int) {
+            requestChannelEpgByKeyAsync(channelId, "", channelId, dayOffset)
+        }
+
+        @JavascriptInterface
+        fun requestChannelEpgByKeyAsync(
+            channelId: String?,
+            channelName: String?,
+            requestKey: String?,
+            dayOffset: Int,
+        ) {
             val cleanId = channelId.orEmpty().trim()
+            val cleanName = channelName.orEmpty().trim()
+            val cleanKey = requestKey.orEmpty().trim().ifEmpty { cleanId.ifEmpty { cleanName } }
             lifecycleScope.launch(Dispatchers.IO) {
                 val scheduleJson = runCatching {
-                    epgRepository.fetchChannelScheduleJson(cleanId, dayOffset)
+                    epgRepository.fetchChannelScheduleJson(
+                        channelId = cleanId,
+                        dayOffset = dayOffset,
+                        channelName = cleanName,
+                    )
                 }.getOrDefault("{\"ok\":false,\"programs\":[]}")
                 lastChannelEpgJson = scheduleJson
-                val escapedId = cleanId.replace("'", "\\'")
+                val escapedKey = cleanKey.replace("\\", "\\\\").replace("'", "\\'")
                 withContext(Dispatchers.Main) {
                     activeWebView?.evaluateJavascript(
-                        "window.onChannelEpgLoaded && window.onChannelEpgLoaded('$escapedId', $dayOffset);",
+                        "window.onChannelEpgLoaded && window.onChannelEpgLoaded('$escapedKey', $dayOffset);",
                         null,
                     )
                 }

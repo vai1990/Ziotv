@@ -277,10 +277,11 @@ class PlaylistHttpServer(
 
                 path == "/api/epg" -> {
                     val channelId = queryParams["channel_id"].orEmpty().trim()
+                    val channelName = queryParams["channel_name"].orEmpty().trim()
                     val dayOffset = queryParams["offset"]?.toIntOrNull()?.coerceIn(-2, 2) ?: 0
                     val force = queryParams["refresh"] == "1"
-                    val json = if (channelId.isNotEmpty()) {
-                        epgRepository.fetchChannelScheduleJson(channelId, dayOffset)
+                    val json = if (channelId.isNotEmpty() || channelName.isNotEmpty()) {
+                        epgRepository.fetchChannelScheduleJson(channelId, dayOffset, channelName)
                     } else {
                         epgRepository.buildNowNextSummaryJson(force)
                     }

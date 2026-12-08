@@ -173,7 +173,10 @@
 
     .stage-overlay {
       position: absolute;
-      inset: 0;
+      top: 0;
+      right: 0;
+      bottom: 0;
+      left: 0;
       display: flex;
       flex-direction: column;
       align-items: center;
@@ -475,8 +478,11 @@
     /* Modal */
     .modal-backdrop {
       position: fixed;
-      inset: 0;
-      z-index: 80;
+      top: 0;
+      right: 0;
+      bottom: 0;
+      left: 0;
+      z-index: 999;
       background: rgba(5, 7, 14, 0.78);
       backdrop-filter: blur(6px);
       display: none;
@@ -767,24 +773,20 @@
     async function loadChannelEpg(ch, dayOffset) {
       if (!ch) return;
       epgChannelLabel.textContent = "• " + ch.name;
-      if (!ch.id) {
-        epgTimeline.innerHTML = '<div style="color:var(--jio-text-2);font-size:13px;">No EPG ID available for this channel.</div>';
-        return;
-      }
       epgTimeline.innerHTML = '<div style="color:var(--jio-text-2);font-size:13px;">Loading TV Guide schedule…</div>';
       try {
-        const res = await fetch(`/api/epg?channel_id=${encodeURIComponent(ch.id)}&offset=${dayOffset}`, { cache: "no-store" });
+        const res = await fetch(`/api/epg?channel_id=${encodeURIComponent(ch.id || "")}&channel_name=${encodeURIComponent(ch.name || "")}&offset=${dayOffset}`, { cache: "no-store" });
         const data = await res.json();
         const list = Array.isArray(data.programs) ? data.programs : [];
         if (list.length === 0) {
-          epgTimeline.innerHTML = '<div style="color:var(--jio-text-2);font-size:13px;">No schedule entries available for this day.</div>';
+          epgTimeline.innerHTML = '<div style="color:var(--jio-text-2);font-size:13px;">No schedule entries available for this channel.</div>';
           return;
         }
         const now = Date.now();
         epgTimeline.innerHTML = "";
         const frag = document.createDocumentFragment();
         list.forEach(p => {
-          const isLive = dayOffset === 0 && p.startMs && p.endMs && (now >= p.startMs && now < p.endMs);
+          const isLive = !!p.isLive || (dayOffset === 0 && p.startMs && p.endMs && (now >= p.startMs && now < p.endMs));
           const card = document.createElement("div");
           card.className = "epg-card" + (isLive ? " is-live" : "");
           card.innerHTML = `

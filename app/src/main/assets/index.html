@@ -465,7 +465,10 @@
 
     .jio-hero-poster {
       position: absolute;
-      inset: 0;
+      top: 0;
+      right: 0;
+      bottom: 0;
+      left: 0;
       width: 100%;
       height: 100%;
       object-fit: cover;
@@ -474,7 +477,10 @@
 
     .jio-hero-scrim {
       position: absolute;
-      inset: 0;
+      top: 0;
+      right: 0;
+      bottom: 0;
+      left: 0;
       background: linear-gradient(180deg, rgba(12, 15, 26, 0.18) 0%, rgba(12, 15, 26, 0.52) 45%, rgba(12, 15, 26, 0.96) 100%);
     }
 
@@ -702,7 +708,10 @@
 
     .jio-card-poster {
       position: absolute;
-      inset: 0;
+      top: 0;
+      right: 0;
+      bottom: 0;
+      left: 0;
       width: 100%;
       height: 100%;
       object-fit: cover;
@@ -710,7 +719,10 @@
 
     .jio-card-scrim {
       position: absolute;
-      inset: 0;
+      top: 0;
+      right: 0;
+      bottom: 0;
+      left: 0;
       background: linear-gradient(180deg, rgba(12, 15, 26, 0.22) 0%, rgba(12, 15, 26, 0.72) 100%);
     }
 
@@ -1039,9 +1051,13 @@
     /* JioTV Channel EPG Bottom Sheet Drawer */
     .epg-modal-backdrop {
       position: fixed;
-      inset: 0;
-      z-index: 80;
-      background: rgba(5, 7, 14, 0.78);
+      top: 0;
+      right: 0;
+      bottom: 0;
+      left: 0;
+      z-index: 999;
+      background: rgba(5, 7, 14, 0.82);
+      -webkit-backdrop-filter: blur(6px);
       backdrop-filter: blur(6px);
       display: none;
       align-items: flex-end;
@@ -1750,9 +1766,37 @@
       return String(ch.id || ch.name || ch.url || "");
     }
 
+    function normalizeEpgName(name) {
+      return String(name || "")
+        .toLowerCase()
+        .replace(/&/g, "and")
+        .replace(/[^a-z0-9]+/g, "")
+        .trim();
+    }
+
+    function normalizeEpgBaseName(name) {
+      return String(name || "")
+        .toLowerCase()
+        .replace(/&/g, "and")
+        .replace(/\b(hd|sd|fhd|uhd|4k|plus|tv)\b/g, " ")
+        .replace(/[^a-z0-9]+/g, "")
+        .trim();
+    }
+
     function getEpgFor(ch) {
-      if (!ch || !ch.id) return null;
-      return epgSummary[String(ch.id)] || null;
+      if (!ch) return null;
+      if (ch.id && epgSummary[String(ch.id)]) {
+        return epgSummary[String(ch.id)];
+      }
+      const norm = normalizeEpgName(ch.name);
+      if (norm && epgSummary["name:" + norm]) {
+        return epgSummary["name:" + norm];
+      }
+      const base = normalizeEpgBaseName(ch.name);
+      if (base && epgSummary["name:" + base]) {
+        return epgSummary["name:" + base];
+      }
+      return null;
     }
 
     function calcProgressPct(startMs, endMs) {
@@ -2108,9 +2152,21 @@
         </div>
       `;
 
-      row.querySelector(".jio-epg-ch-col").addEventListener("click", () => launchPlayer(ch));
-      row.querySelector(".jio-epg-on-now").addEventListener("click", () => launchPlayer(ch));
-      row.querySelector(".jio-epg-next-row").addEventListener("click", () => openEpgDrawer(ch));
+      row.querySelector(".jio-epg-ch-col").addEventListener("click", (e) => {
+        e.stopPropagation();
+        launchPlayer(ch);
+      });
+      row.querySelector(".jio-epg-prog-col").addEventListener("click", (e) => {
+        e.stopPropagation();
+        openEpgDrawer(ch);
+      });
+      const moreBtn = row.querySelector(".jio-epg-more-btn");
+      if (moreBtn) {
+        moreBtn.addEventListener("click", (e) => {
+          e.stopPropagation();
+          openEpgDrawer(ch);
+        });
+      }
       return row;
     }
 
@@ -2250,21 +2306,31 @@
       });
     }
 
+    function getActiveEpgRequestKey(ch) {
+      if (!ch) return "";
+      return String(ch.id || ch.name || "");
+    }
+
     function fetchAndRenderChannelEpg(ch, dayOffset) {
       epgSheetBody.innerHTML = '<div style="padding:36px 12px;text-align:center;color:var(--jio-text-2);font-size:13px;">Loading TV Guide schedule for ' + escapeHtml(ch.name) + '…</div>';
-      if (!ch.id) {
-        epgSheetBody.innerHTML = '<div style="padding:32px 12px;text-align:center;color:var(--jio-text-2);font-size:13px;">EPG schedule is unavailable for this stream (no channel ID). Tap Watch to stream live.</div>';
-        return;
-      }
-      if (window.AndroidPortal && typeof window.AndroidPortal.requestChannelEpgAsync === "function") {
-        window.AndroidPortal.requestChannelEpgAsync(String(ch.id), dayOffset);
+      const reqKey = getActiveEpgRequestKey(ch);
+      const epgEntry = getEpgFor(ch);
+      const lookupId = (epgEntry && epgEntry.epgId) ? String(epgEntry.epgId) : String(ch.id || "");
+      if (window.AndroidPortal && typeof window.AndroidPortal.requestChannelEpgByKeyAsync === "function") {
+        window.AndroidPortal.requestChannelEpgByKeyAsync(lookupId, String(ch.name || ""), reqKey, dayOffset);
+      } else if (window.AndroidPortal && typeof window.AndroidPortal.requestChannelEpgAsync === "function") {
+        window.AndroidPortal.requestChannelEpgAsync(lookupId || reqKey, dayOffset);
       } else {
         epgSheetBody.innerHTML = '<div style="padding:32px 12px;text-align:center;color:var(--jio-text-2);font-size:13px;">EPG requires Android app bridge.</div>';
       }
     }
 
-    window.onChannelEpgLoaded = function(channelId, dayOffset) {
-      if (!activeEpgChannel || String(activeEpgChannel.id) !== String(channelId) || dayOffset !== activeEpgOffset) {
+    window.onChannelEpgLoaded = function(requestKey, dayOffset) {
+      if (!activeEpgChannel) return;
+      const expectedKey = getActiveEpgRequestKey(activeEpgChannel);
+      const expectedId = String(activeEpgChannel.id || "");
+      const keyMatches = String(requestKey) === expectedKey || (expectedId && String(requestKey) === expectedId);
+      if (!keyMatches || dayOffset !== activeEpgOffset) {
         return;
       }
       try {
@@ -2274,7 +2340,7 @@
         const data = JSON.parse(raw || "{}");
         const list = Array.isArray(data.programs) ? data.programs : [];
         if (list.length === 0) {
-          epgSheetBody.innerHTML = '<div style="padding:34px 12px;text-align:center;color:var(--jio-text-2);font-size:13px;">No schedule entries available for this day. Tap <strong>Watch</strong> to play live.</div>';
+          epgSheetBody.innerHTML = '<div style="padding:34px 12px;text-align:center;color:var(--jio-text-2);font-size:13px;">No schedule entries found for ' + escapeHtml(activeEpgChannel.name) + ' in jioepg.xml.gz.<br/><br/><button class="jio-btn-ghost" onclick="retryActiveChannelEpg()">Retry EPG</button></div>';
           return;
         }
 
@@ -2284,7 +2350,7 @@
         let liveNode = null;
 
         list.forEach(p => {
-          const isLive = dayOffset === 0 && p.startMs && p.endMs && (now >= p.startMs && now < p.endMs);
+          const isLive = !!p.isLive || (dayOffset === 0 && p.startMs && p.endMs && (now >= p.startMs && now < p.endMs));
           const pct = isLive ? calcProgressPct(p.startMs, p.endMs) : 0;
           const card = document.createElement("div");
           card.className = "epg-prog-card" + (isLive ? " is-live" : "");
@@ -2327,6 +2393,12 @@
       } catch (_) {
         epgSheetBody.innerHTML = '<div style="padding:32px 12px;text-align:center;color:var(--jio-text-2);font-size:13px;">Unable to display schedule right now.</div>';
       }
+    };
+
+    window.retryActiveChannelEpg = function() {
+      if (!activeEpgChannel) return;
+      requestEpgSummary(true);
+      fetchAndRenderChannelEpg(activeEpgChannel, activeEpgOffset);
     };
 
     function requestEpgSummary(force) {
