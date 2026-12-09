@@ -484,12 +484,12 @@ class EpgRepository(context: Context) {
                                 val cleanName = channelDisplayName.trim()
                                 if (channelMetaId.isNotEmpty() && cleanName.isNotEmpty()) {
                                     val exactKey = normalizeChannelName(cleanName)
-                                    if (exactKey.isNotEmpty()) {
-                                        exactNames.putIfAbsent(exactKey, channelMetaId)
+                                    if (exactKey.isNotEmpty() && !exactNames.containsKey(exactKey)) {
+                                        exactNames[exactKey] = channelMetaId
                                     }
                                     val baseKey = normalizeBaseChannelName(cleanName)
-                                    if (baseKey.isNotEmpty()) {
-                                        baseNames.putIfAbsent(baseKey, channelMetaId)
+                                    if (baseKey.isNotEmpty() && !baseNames.containsKey(baseKey)) {
+                                        baseNames[baseKey] = channelMetaId
                                     }
                                 }
                                 inChannel = false

@@ -42,6 +42,24 @@
       -webkit-font-smoothing: antialiased;
     }
 
+    /* Fire TV / Android TV D-Pad Remote Focus Ring */
+    button:focus,
+    [tabindex="0"]:focus,
+    .jio-card:focus,
+    .jio-hero-card:focus,
+    .jio-recent-chip:focus,
+    .jio-epg-row:focus,
+    .jio-chip:focus,
+    .jio-lang-chip:focus,
+    .jio-nav-item:focus,
+    .epg-day-btn:focus {
+      outline: 3px solid #ffffff !important;
+      outline-offset: 2px;
+      box-shadow: 0 0 0 6px rgba(229, 9, 20, 0.85) !important;
+      position: relative;
+      z-index: 12;
+    }
+
     .app-shell {
       min-height: 100vh;
       padding-bottom: calc(var(--nav-height) + var(--safe-bottom) + 18px);
@@ -698,6 +716,7 @@
     .jio-card-stage {
       position: relative;
       width: 100%;
+      min-height: 112px;
       aspect-ratio: 16 / 10;
       background: linear-gradient(145deg, #1b233d 0%, #101526 100%);
       display: flex;
@@ -1173,6 +1192,7 @@
 
     .epg-prog-poster {
       width: 92px;
+      height: 58px;
       aspect-ratio: 16 / 10;
       border-radius: 8px;
       background: var(--jio-bg);
@@ -2694,6 +2714,29 @@
     if (window.AndroidPortal && typeof window.AndroidPortal.isServerRunning === "function") {
       window.updateServerStatus(window.AndroidPortal.isServerRunning(), "");
     }
+
+    // Fire TV / Android TV D-pad remote support: activate focused card/item with Enter/Select and keep in view
+    document.addEventListener("keydown", function(e) {
+      var code = e.keyCode || e.which;
+      if (code === 13 || code === 23 || code === 66 || e.key === "Enter" || e.key === " ") {
+        var active = document.activeElement;
+        if (active && active.tagName !== "INPUT" && active.tagName !== "TEXTAREA" && active.tagName !== "BUTTON") {
+          e.preventDefault();
+          active.click();
+        }
+      }
+    });
+
+    document.addEventListener("focusin", function(e) {
+      var el = e.target;
+      if (el && typeof el.scrollIntoView === "function") {
+        try {
+          el.scrollIntoView({ behavior: "auto", block: "nearest", inline: "nearest" });
+        } catch (_) {
+          try { el.scrollIntoView(false); } catch (_) {}
+        }
+      }
+    });
 
     loadPrefs();
     loadData(false);

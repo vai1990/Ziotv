@@ -100,10 +100,12 @@ class MainActivity : ComponentActivity() {
         epgRepository = EpgRepository(this)
         appUpdateManager = AppUpdateManager(this)
 
-        enableEdgeToEdge(
-            statusBarStyle = SystemBarStyle.dark(AndroidColor.TRANSPARENT),
-            navigationBarStyle = SystemBarStyle.dark(AndroidColor.TRANSPARENT),
-        )
+        runCatching {
+            enableEdgeToEdge(
+                statusBarStyle = SystemBarStyle.dark(AndroidColor.TRANSPARENT),
+                navigationBarStyle = SystemBarStyle.dark(AndroidColor.TRANSPARENT),
+            )
+        }
 
         // Automatically check GitHub Releases for a newer PlusTV APK on startup
         triggerUpdateCheck(forceRefresh = false, userInitiated = false)
@@ -579,6 +581,8 @@ private fun PortalWebViewScreen(
                 WebView(context).apply {
                     setBackgroundColor(AndroidColor.parseColor("#0C0F1A"))
                     overScrollMode = WebView.OVER_SCROLL_NEVER
+                    isFocusable = true
+                    isFocusableInTouchMode = true
                     settings.apply {
                         javaScriptEnabled = true
                         domStorageEnabled = true
@@ -603,9 +607,21 @@ private fun PortalWebViewScreen(
                             return scheme != "file" && scheme != "https" && scheme != "http"
                         }
 
+                        @Suppress("DEPRECATION")
+                        override fun shouldOverrideUrlLoading(
+                            view: WebView?,
+                            url: String?,
+                        ): Boolean {
+                            val lower = url.orEmpty().lowercase()
+                            return !lower.startsWith("file:") &&
+                                !lower.startsWith("https:") &&
+                                !lower.startsWith("http:")
+                        }
+
                         override fun onPageFinished(view: WebView?, url: String?) {
                             super.onPageFinished(view, url)
                             isPageReady = true
+                            view?.requestFocus()
                             view?.evaluateJavascript(
                                 "window.applySafeAreaInsets && window.applySafeAreaInsets(${statusBarDp.toInt()}, ${navBarDp.toInt()});",
                                 null,
@@ -617,6 +633,7 @@ private fun PortalWebViewScreen(
                         }
                     }
                     loadUrl("file:///android_asset/index.html")
+                    requestFocus()
                     webViewRef = this
                     onWebViewBound(this)
                 }

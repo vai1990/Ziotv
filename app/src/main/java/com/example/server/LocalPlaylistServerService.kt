@@ -146,11 +146,14 @@ class LocalPlaylistServerService : Service() {
         } else {
             getString(R.string.server_stopped)
         }
-        val manager = getSystemService(NotificationManager::class.java)
+        val manager = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
         manager?.notify(NOTIFICATION_ID, buildNotification(contentText))
     }
 
     private fun buildNotification(contentText: String): Notification {
+        val pendingFlags = PendingIntent.FLAG_UPDATE_CURRENT or
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) PendingIntent.FLAG_IMMUTABLE else 0
+
         val openIntent = Intent(this, ServerActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
         }
@@ -158,7 +161,7 @@ class LocalPlaylistServerService : Service() {
             this,
             100,
             openIntent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            pendingFlags,
         )
 
         val stopIntent = Intent(this, LocalPlaylistServerService::class.java).apply {
@@ -168,7 +171,7 @@ class LocalPlaylistServerService : Service() {
             this,
             101,
             stopIntent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            pendingFlags,
         )
 
         return NotificationCompat.Builder(this, CHANNEL_ID)
@@ -193,7 +196,7 @@ class LocalPlaylistServerService : Service() {
                 description = getString(R.string.server_subtitle)
                 setShowBadge(false)
             }
-            val manager = getSystemService(NotificationManager::class.java)
+            val manager = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
             manager?.createNotificationChannel(channel)
         }
     }

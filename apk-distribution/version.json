@@ -1,9 +1,9 @@
 {
-  "versionCode": 8,
-  "versionName": "1.7",
-  "sha256": "10288ea0462f85cfaeb14a89f511e9820862c98d0cee03728ca3d4bec75af921",
-  "apkSizeBytes": 21831184,
+  "versionCode": 9,
+  "versionName": "1.8",
+  "sha256": "a19adb5aac2b1692f4108e722fcff0800d90e3f0479a7b54a4ff80e41651a098",
+  "apkSizeBytes": 21882098,
   "apkUrl": "https://github.com/vai1990/Ziotv/releases/latest/download/app-debug.apk",
   "releasePageUrl": "https://github.com/vai1990/Ziotv/releases/latest",
-  "releaseNotes": "Fixed TV Guide schedule drawer & switched EPG directly to avkb.short.gy/jioepg.xml.gz with channel name matching."
+  "releaseNotes": "Android 5.1.1 (API 22) & Fire OS 5.2.9.5 (Fire TV Stick 2nd Gen AFTT) support with v1 APK signing, TV Banner, Leanback launcher, and Fire TV Remote D-Pad controls."
 }

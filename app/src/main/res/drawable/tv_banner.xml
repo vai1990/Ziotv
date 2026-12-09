@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="320dp"
+    android:height="180dp"
+    android:viewportWidth="320"
+    android:viewportHeight="180">
+
+    <!-- Deep JioTV Navy Background -->
+    <path
+        android:fillColor="#0C0F1A"
+        android:pathData="M0,0h320v180h-320z" />
+
+    <!-- Subtle Accent Diagonal Band -->
+    <path
+        android:fillColor="#14192B"
+        android:pathData="M0,120 L320,60 L320,180 L0,180 Z" />
+
+    <!-- Crimson Red Accent Top Bar -->
+    <path
+        android:fillColor="#E50914"
+        android:pathData="M0,0h320v6h-320z" />
+
+    <!-- Circular Red TV Badge -->
+    <path
+        android:fillColor="#E50914"
+        android:pathData="M78,90 m-36,0 a36,36 0 1,0 72,0 a36,36 0 1,0 -72,0" />
+
+    <!-- White Play Triangle inside Circle -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M68,72 L98,90 L68,108 Z" />
+
+    <!-- Stylized LIVE Signal Waves -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M134,64 h16 c10,0 16,6 16,15 c0,9 -6,15 -16,15 h-8 v18 h-8 z M142,72 v14 h8 c5,0 8,-3 8,-7 c0,-4 -3,-7 -8,-7 z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M174,64 h8 v48 h-8 z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M190,78 h8 v20 c0,5 3,8 8,8 c5,0 8,-3 8,-8 v-20 h8 v34 h-8 v-4 c-2,3 -6,5 -10,5 c-8,0 -14,-6 -14,-15 z" />
+    <path
+        android:fillColor="#E50914"
+        android:pathData="M234,64 h34 v8 h-13 v40 h-8 v-40 h-13 z" />
+    <path
+        android:fillColor="#E50914"
+        android:pathData="M270,64 h9 l10,36 l10,-36 h9 l-15,48 h-8 z" />
+
+    <!-- Live Pill Underline -->
+    <path
+        android:fillColor="#2E6BFF"
+        android:pathData="M134,124 h174 v4 h-174 z" />
+</vector>
