@@ -35,7 +35,10 @@
     <string name="status_resolving_stream">Resolving stream &amp; tokens…</string>
     <string name="status_syncing_keys">Syncing ClearKey DRM…</string>
     <string name="status_detecting_format">Detecting stream format…</string>
+    <string name="cd_switch_surface">Switch video surface mode</string>
     <string name="status_buffering">Buffering stream…</string>
+    <string name="status_waiting_video">Decoding video frame…</string>
+    <string name="status_switching_surface">Switching video surface…</string>
     <string name="status_refreshing_token">Refreshing session cookie…</string>
     <string name="status_no_channels">No channels matched your filter</string>
     <string name="error_playback_failed">Unable to play this stream</string>

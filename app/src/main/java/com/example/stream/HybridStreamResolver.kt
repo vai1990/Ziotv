@@ -631,11 +631,11 @@ class HybridStreamResolver(
     }
 
     private fun extractMatchingWorkerObject(body: String, channelId: String): JSONObject? {
-        if (body.isBlank()) return null
+        val cleaned = extractBalancedJson(body) ?: return null
         return when {
-            body.startsWith("{") -> runCatching { JSONObject(body) }.getOrNull()
-            body.startsWith("[") -> {
-                val arr = runCatching { org.json.JSONArray(body) }.getOrNull() ?: return null
+            cleaned.startsWith("{") -> runCatching { JSONObject(cleaned) }.getOrNull()
+            cleaned.startsWith("[") -> {
+                val arr = runCatching { org.json.JSONArray(cleaned) }.getOrNull() ?: return null
                 if (arr.length() == 0) return null
                 if (arr.length() == 1) return arr.optJSONObject(0)
                 // Multi-channel worker array (e.g. geolive): find exact matching channel_id / id
@@ -648,6 +648,43 @@ class HybridStreamResolver(
             }
             else -> null
         }
+    }
+
+    private fun extractBalancedJson(raw: String): String? {
+        val trimmed = raw.trim().removePrefix("\uFEFF")
+        val startIdx = trimmed.indexOfFirst { it == '[' || it == '{' }
+        if (startIdx < 0) return null
+        val openChar = trimmed[startIdx]
+        val closeChar = if (openChar == '[') ']' else '}'
+        var depth = 0
+        var inString = false
+        var escape = false
+        for (i in startIdx until trimmed.length) {
+            val c = trimmed[i]
+            if (escape) {
+                escape = false
+                continue
+            }
+            if (c == '\\' && inString) {
+                escape = true
+                continue
+            }
+            if (c == '"') {
+                inString = !inString
+                continue
+            }
+            if (!inString) {
+                if (c == openChar) {
+                    depth++
+                } else if (c == closeChar) {
+                    depth--
+                    if (depth == 0) {
+                        return trimmed.substring(startIdx, i + 1)
+                    }
+                }
+            }
+        }
+        return trimmed.substring(startIdx)
     }
 
     private data class RedirectProbeResult(

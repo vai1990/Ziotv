@@ -9,6 +9,11 @@ enum class AspectMode(val label: String) {
     ZOOM("Zoom"),
 }
 
+enum class SurfaceMode(val shortLabel: String, val displayLabel: String) {
+    SURFACE("HW", "SurfaceView"),
+    TEXTURE("TX", "TextureView"),
+}
+
 data class VideoQualityOption(
     val id: String,
     val label: String,
@@ -34,6 +39,9 @@ data class PlayerUiState(
     val statusText: String = "Resolving stream…",
     val isBuffering: Boolean = false,
     val isPlaying: Boolean = false,
+    val firstFrameRendered: Boolean = false,
+    val videoResolution: String = "",
+    val surfaceMode: SurfaceMode = SurfaceMode.SURFACE,
     val isMuted: Boolean = false,
     val isLocked: Boolean = false,
     val showControls: Boolean = true,

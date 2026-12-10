@@ -1,9 +1,9 @@
 {
-  "versionCode": 12,
-  "versionName": "2.1",
+  "versionCode": 13,
+  "versionName": "2.2",
   "apkUrl": "https://github.com/vai1990/Ziotv/releases/latest/download/app-debug.apk",
   "releaseUrl": "https://github.com/vai1990/Ziotv/releases/latest",
-  "sha256": "c4c5f2c19991507793e2732361a5618a26ff025ca65560284584df2e28525978",
-  "sizeBytes": 22081535,
-  "notes": "Fixed channel playback on Fire TV Stick 2nd Gen (Fire OS 5.2.9.5 / Android 5.1.1): fixed Fire TV remote OK/Select activation, bundled modern TLS Root CAs with IPv4-first DoH DNS for Fire OS 5 HTTPS endpoints, enabled TextureView and decoder fallback on API 22-23, and improved Android 5.1.1 ClearKey DRM compatibility."
+  "sha256": "88c1bb227ff68c43d94230a864fb1f5f005e3a79cbfad85b9716b47181a0ac3a",
+  "sizeBytes": 22108987,
+  "notes": "Fixed black screen during channel playback on Fire TV Stick 2nd Gen (Fire OS 5.2.9.5 / Android 5.1.1): moved PlayerView (SurfaceView) into a native FrameLayout outside Compose with transparent HUD and automatic/manual TextureView fallback, fixed API 22 ClearKey DRM multi-session & Base64 handling, preferred MT8127-safe H.264 720p30 profiles, expanded Fire OS 5 root CAs to 26 official roots, and added real-time DRM/codec/frame diagnostics."
 }

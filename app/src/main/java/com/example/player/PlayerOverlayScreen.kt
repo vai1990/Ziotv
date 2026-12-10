@@ -103,7 +103,6 @@ import com.example.ui.theme.TextSecondary
 @Composable
 fun PlayerOverlayScreen(
     state: PlayerUiState,
-    videoSurface: @Composable () -> Unit,
     onToggleControls: () -> Unit,
     onBack: () -> Unit,
     onPlayPause: () -> Unit,
@@ -113,6 +112,7 @@ fun PlayerOverlayScreen(
     onRefreshStream: () -> Unit,
     onToggleMute: () -> Unit,
     onCycleAspectRatio: () -> Unit,
+    onToggleSurfaceMode: () -> Unit,
     onToggleLock: () -> Unit,
     onToggleOrientation: () -> Unit,
     onOpenChannelDrawer: () -> Unit,
@@ -123,14 +123,12 @@ fun PlayerOverlayScreen(
     onSelectVideoQuality: (VideoQualityOption) -> Unit,
     onSelectAudioTrack: (AudioTrackOption) -> Unit,
 ) {
+    // Transparent root so native SurfaceView / TextureView underneath renders unobstructed on API 22+
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color.Black),
+            .background(Color.Transparent),
     ) {
-        // Underlying Media3 PlayerView surface
-        videoSurface()
-
         // Tap interceptor layer to toggle controls
         Box(
             modifier = Modifier
@@ -143,10 +141,16 @@ fun PlayerOverlayScreen(
                 .testTag("player_tap_surface"),
         )
 
-        // Resolving / Buffering Pill when HUD is hidden
-        if ((state.isResolving || state.isBuffering) && state.errorMessage == null) {
+        // Always show live status pill until first real video frame renders (never a silent black void)
+        if ((state.isResolving || state.isBuffering || !state.firstFrameRendered) && state.errorMessage == null) {
+            val pillText = when {
+                state.isResolving -> state.statusText.ifBlank { stringResource(R.string.status_resolving_stream) }
+                state.isBuffering -> state.statusText.ifBlank { stringResource(R.string.status_buffering) }
+                !state.firstFrameRendered -> state.statusText.ifBlank { stringResource(R.string.status_waiting_video) }
+                else -> stringResource(R.string.status_buffering)
+            }
             LoadingStatusPill(
-                statusText = if (state.isResolving) state.statusText else stringResource(R.string.status_buffering),
+                statusText = pillText,
                 modifier = Modifier.align(Alignment.Center),
             )
         }
@@ -287,6 +291,9 @@ fun PlayerOverlayScreen(
                                 if (state.drmBadge.isNotBlank()) {
                                     TechChip(label = state.drmBadge, tint = Color(0xFFC084FC))
                                 }
+                                if (state.videoResolution.isNotBlank()) {
+                                    TechChip(label = state.videoResolution, tint = EmeraldLive)
+                                }
                             }
                         }
 
@@ -420,6 +427,27 @@ fun PlayerOverlayScreen(
                                 testTag = "player_mute_button",
                                 onClick = onToggleMute,
                             )
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = ObsidianSurface.copy(alpha = 0.72f),
+                                border = BorderStroke(1.dp, BroadcastCyan.copy(alpha = 0.55f)),
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .clickable(onClick = onToggleSurfaceMode)
+                                    .testTag("player_surface_button"),
+                            ) {
+                                Box(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Text(
+                                        text = state.surfaceMode.shortLabel,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = BroadcastCyan,
+                                        fontWeight = FontWeight.Bold,
+                                    )
+                                }
+                            }
                             Surface(
                                 shape = RoundedCornerShape(10.dp),
                                 color = ObsidianSurface.copy(alpha = 0.72f),

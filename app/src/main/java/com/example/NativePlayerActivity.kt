@@ -4,24 +4,23 @@ import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.content.res.Configuration
 import android.graphics.Color as AndroidColor
-import android.media.MediaDrm
+import android.graphics.drawable.ColorDrawable
 import android.os.Build
 import android.os.Bundle
 import android.view.KeyEvent
 import android.view.LayoutInflater
 import android.view.ViewGroup
 import android.view.WindowManager
+import android.widget.FrameLayout
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
-import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.annotation.OptIn
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -34,17 +33,21 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.Tracks
+import androidx.media3.common.VideoSize
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.HttpDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.exoplayer.drm.DefaultDrmSessionManager
 import androidx.media3.exoplayer.drm.FrameworkMediaDrm
 import androidx.media3.exoplayer.drm.HttpMediaDrmCallback
 import androidx.media3.exoplayer.drm.LocalMediaDrmCallback
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.exoplayer.source.LoadEventInfo
+import androidx.media3.exoplayer.source.MediaLoadData
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
@@ -52,6 +55,7 @@ import com.example.player.AspectMode
 import com.example.player.AudioTrackOption
 import com.example.player.PlayerOverlayScreen
 import com.example.player.PlayerUiState
+import com.example.player.SurfaceMode
 import com.example.player.VideoQualityOption
 import com.example.stream.Channel
 import com.example.stream.ChannelRepository
@@ -70,6 +74,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import okhttp3.OkHttpClient
+import java.io.IOException
 import java.nio.charset.StandardCharsets
 
 @OptIn(UnstableApi::class)
@@ -77,6 +82,7 @@ class NativePlayerActivity : ComponentActivity() {
 
     private var exoPlayer: ExoPlayer? = null
     private var playerView: PlayerView? = null
+    private var videoHostContainer: FrameLayout? = null
 
     @Volatile
     private var requestContext: StreamRequestContext = StreamRequestContext()
@@ -88,8 +94,11 @@ class NativePlayerActivity : ComponentActivity() {
 
     private var automationJob: Job? = null
     private var autoRefreshJob: Job? = null
+    private var frameWatchdogJob: Job? = null
     private var currentResolvedConfig: ResolvedStreamConfig? = null
     private var midStreamRetryAttempted: Boolean = false
+    private var surfaceFallbackAttempted: Boolean = false
+    private var lastLoadErrorDetail: String? = null
 
     private val uiState = MutableStateFlow(PlayerUiState())
 
@@ -97,6 +106,7 @@ class NativePlayerActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
 
         LegacyTlsHelper.init(this)
+        window.setBackgroundDrawable(ColorDrawable(AndroidColor.BLACK))
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
             runCatching {
@@ -134,11 +144,56 @@ class NativePlayerActivity : ComponentActivity() {
 
         loadChannelListFromApi()
 
-        setContent {
+        // Host PlayerView natively in a FrameLayout OUTSIDE Jetpack Compose so SurfaceView
+        // renders directly on the Fire TV Stick 2nd Gen (MT8127 / API 22) Hardware Composer plane
+        // (required for ClearKey MediaCrypto DRM video) beneath a transparent ComposeView HUD.
+        val rootContainer = FrameLayout(this).apply {
+            layoutParams = ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT,
+            )
+            setBackgroundColor(AndroidColor.TRANSPARENT)
+        }
+        val videoContainer = FrameLayout(this).apply {
+            layoutParams = FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT,
+            )
+            setBackgroundColor(AndroidColor.TRANSPARENT)
+        }
+        videoHostContainer = videoContainer
+
+        val overlayComposeView = ComposeView(this).apply {
+            layoutParams = FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT,
+            )
+            setBackgroundColor(AndroidColor.TRANSPARENT)
+            setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
+        }
+
+        rootContainer.addView(videoContainer)
+        rootContainer.addView(overlayComposeView)
+        setContentView(rootContainer)
+
+        mountPlayerView(SurfaceMode.SURFACE)
+
+        overlayComposeView.setContent {
             val state by uiState.collectAsStateWithLifecycle()
 
-            LaunchedEffect(state.showControls, state.isPlaying, state.showChannelDrawer, state.showTrackSheet) {
-                if (state.showControls && state.isPlaying && !state.showChannelDrawer && !state.showTrackSheet) {
+            LaunchedEffect(
+                state.showControls,
+                state.isPlaying,
+                state.firstFrameRendered,
+                state.showChannelDrawer,
+                state.showTrackSheet,
+            ) {
+                if (state.showControls &&
+                    state.isPlaying &&
+                    state.firstFrameRendered &&
+                    !state.showChannelDrawer &&
+                    !state.showTrackSheet
+                ) {
                     delay(4500L)
                     uiState.update { it.copy(showControls = false) }
                 }
@@ -151,37 +206,6 @@ class NativePlayerActivity : ComponentActivity() {
             PlusTvTheme {
                 PlayerOverlayScreen(
                     state = state,
-                    videoSurface = {
-                        AndroidView(
-                            modifier = Modifier.fillMaxSize(),
-                            factory = { ctx ->
-                                val view = if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N) {
-                                    LayoutInflater.from(ctx)
-                                        .inflate(R.layout.player_view_texture, null, false) as PlayerView
-                                } else {
-                                    PlayerView(ctx)
-                                }
-                                view.apply {
-                                    layoutParams = ViewGroup.LayoutParams(
-                                        ViewGroup.LayoutParams.MATCH_PARENT,
-                                        ViewGroup.LayoutParams.MATCH_PARENT,
-                                    )
-                                    useController = false
-                                    keepScreenOn = true
-                                    setShutterBackgroundColor(AndroidColor.BLACK)
-                                    resizeMode = aspectModeToResizeMode(state.aspectMode)
-                                    player = exoPlayer
-                                    playerView = this
-                                }
-                            },
-                            update = { view ->
-                                if (view.player !== exoPlayer) {
-                                    view.player = exoPlayer
-                                }
-                                view.resizeMode = aspectModeToResizeMode(state.aspectMode)
-                            },
-                        )
-                    },
                     onToggleControls = {
                         uiState.update { it.copy(showControls = !it.showControls) }
                     },
@@ -191,14 +215,17 @@ class NativePlayerActivity : ComponentActivity() {
                     onNextChannel = { switchByOffset(+1) },
                     onRetry = {
                         midStreamRetryAttempted = false
+                        surfaceFallbackAttempted = false
                         runHybridAutomation(uiState.value.currentChannel, isSilentRefresh = false)
                     },
                     onRefreshStream = {
                         midStreamRetryAttempted = false
+                        surfaceFallbackAttempted = false
                         runHybridAutomation(uiState.value.currentChannel, isSilentRefresh = false)
                     },
                     onToggleMute = { toggleMute() },
                     onCycleAspectRatio = { cycleAspectRatio() },
+                    onToggleSurfaceMode = { toggleSurfaceMode() },
                     onToggleLock = {
                         uiState.update { it.copy(isLocked = !it.isLocked, showControls = true) }
                     },
@@ -230,6 +257,49 @@ class NativePlayerActivity : ComponentActivity() {
                     },
                 )
             }
+        }
+    }
+
+    private fun mountPlayerView(mode: SurfaceMode) {
+        val host = videoHostContainer ?: return
+        playerView?.player = null
+        host.removeAllViews()
+        val layoutRes = when (mode) {
+            SurfaceMode.SURFACE -> R.layout.player_view_surface
+            SurfaceMode.TEXTURE -> R.layout.player_view_texture
+        }
+        val inflated = LayoutInflater.from(this).inflate(layoutRes, host, false) as PlayerView
+        inflated.apply {
+            layoutParams = FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT,
+            )
+            useController = false
+            keepScreenOn = true
+            setShutterBackgroundColor(AndroidColor.BLACK)
+            resizeMode = aspectModeToResizeMode(uiState.value.aspectMode)
+            player = exoPlayer
+        }
+        host.addView(inflated)
+        playerView = inflated
+        uiState.update { it.copy(surfaceMode = mode) }
+    }
+
+    private fun toggleSurfaceMode() {
+        val next = if (uiState.value.surfaceMode == SurfaceMode.SURFACE) {
+            SurfaceMode.TEXTURE
+        } else {
+            SurfaceMode.SURFACE
+        }
+        uiState.update {
+            it.copy(
+                firstFrameRendered = false,
+                statusText = "Switched video surface to ${next.displayLabel}…",
+            )
+        }
+        mountPlayerView(next)
+        if (exoPlayer?.playbackState == Player.STATE_READY) {
+            startFirstFrameWatchdog()
         }
     }
 
@@ -305,9 +375,12 @@ class NativePlayerActivity : ComponentActivity() {
         super.onDestroy()
         automationJob?.cancel()
         autoRefreshJob?.cancel()
+        frameWatchdogJob?.cancel()
         sessionCookieJar.clear()
         playerView?.player = null
         playerView = null
+        videoHostContainer = null
+        exoPlayer?.removeAnalyticsListener(analyticsListener)
         exoPlayer?.release()
         exoPlayer = null
     }
@@ -319,16 +392,26 @@ class NativePlayerActivity : ComponentActivity() {
         val defaultMediaSourceFactory = DefaultMediaSourceFactory(dataSourceFactory)
 
         // Enable decoder fallback so Fire TV Stick 2nd Gen (MediaTek MT8127 / API 22)
-        // never fails when a live channel uses an H.264/HEVC profile unsupported by HW codec.
+        // falls back cleanly if a live channel profile is rejected by the primary decoder.
         val renderersFactory = DefaultRenderersFactory(this)
             .setEnableDecoderFallback(true)
 
         val trackSelector = DefaultTrackSelector(this).apply {
             val paramsBuilder = buildUponParameters()
-                .setExceedRendererCapabilitiesIfNecessary(true)
-                .setExceedVideoConstraintsIfNecessary(true)
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N) {
-                paramsBuilder.setMaxVideoSize(1920, 1080)
+                // Fire TV Stick 2nd Gen (MT8127 / API 22): prefer hardware H.264 (AVC) and
+                // keep default auto-selection within 720p @ 30fps so MT8127 never picks
+                // HEVC or 1080p50/60 profiles that decode as black frames.
+                paramsBuilder
+                    .setPreferredVideoMimeTypes(MimeTypes.VIDEO_H264)
+                    .setMaxVideoSize(1280, 720)
+                    .setMaxVideoFrameRate(30)
+                    .setExceedRendererCapabilitiesIfNecessary(false)
+                    .setExceedVideoConstraintsIfNecessary(true)
+            } else {
+                paramsBuilder
+                    .setExceedRendererCapabilitiesIfNecessary(true)
+                    .setExceedVideoConstraintsIfNecessary(true)
             }
             setParameters(paramsBuilder)
         }
@@ -351,26 +434,106 @@ class NativePlayerActivity : ComponentActivity() {
             .apply {
                 playWhenReady = true
                 addListener(playerListener)
+                addAnalyticsListener(analyticsListener)
             }
     }
 
+    private val analyticsListener = object : AnalyticsListener {
+        override fun onDrmSessionManagerError(
+            eventTime: AnalyticsListener.EventTime,
+            error: Exception,
+        ) {
+            val detail = error.localizedMessage ?: error.javaClass.simpleName
+            uiState.update {
+                it.copy(
+                    isResolving = false,
+                    isBuffering = false,
+                    showControls = true,
+                    errorMessage = "ClearKey DRM error: $detail",
+                )
+            }
+        }
+
+        override fun onVideoCodecError(
+            eventTime: AnalyticsListener.EventTime,
+            videoCodecError: Exception,
+        ) {
+            val detail = videoCodecError.localizedMessage ?: videoCodecError.javaClass.simpleName
+            uiState.update {
+                it.copy(
+                    isResolving = false,
+                    isBuffering = false,
+                    showControls = true,
+                    errorMessage = "Video decoder error: $detail",
+                )
+            }
+        }
+
+        override fun onLoadError(
+            eventTime: AnalyticsListener.EventTime,
+            loadEventInfo: LoadEventInfo,
+            mediaLoadData: MediaLoadData,
+            error: IOException,
+            wasCanceled: Boolean,
+        ) {
+            if (!wasCanceled) {
+                lastLoadErrorDetail = error.localizedMessage ?: error.javaClass.simpleName
+            }
+        }
+    }
+
     private val playerListener = object : Player.Listener {
+        override fun onRenderedFirstFrame() {
+            frameWatchdogJob?.cancel()
+            uiState.update {
+                it.copy(
+                    firstFrameRendered = true,
+                    isBuffering = false,
+                    isResolving = false,
+                    errorMessage = null,
+                )
+            }
+        }
+
+        override fun onVideoSizeChanged(videoSize: VideoSize) {
+            if (videoSize.width > 0 && videoSize.height > 0) {
+                val resLabel = when {
+                    videoSize.height >= 1080 -> "1080p"
+                    videoSize.height >= 720 -> "720p"
+                    videoSize.height >= 540 -> "540p"
+                    else -> "${videoSize.width}x${videoSize.height}"
+                }
+                uiState.update { it.copy(videoResolution = resLabel) }
+            }
+        }
+
         override fun onPlaybackStateChanged(playbackState: Int) {
             when (playbackState) {
                 Player.STATE_BUFFERING -> {
-                    uiState.update { it.copy(isBuffering = true, errorMessage = null) }
+                    uiState.update {
+                        it.copy(
+                            isBuffering = true,
+                            statusText = if (it.firstFrameRendered) it.statusText else getString(R.string.status_buffering),
+                            errorMessage = null,
+                        )
+                    }
                 }
                 Player.STATE_READY -> {
                     midStreamRetryAttempted = false
+                    val alreadyRendered = uiState.value.firstFrameRendered
                     uiState.update {
                         it.copy(
                             isBuffering = false,
                             isResolving = false,
                             isPlaying = exoPlayer?.isPlaying == true,
+                            statusText = if (alreadyRendered) it.statusText else getString(R.string.status_waiting_video),
                             errorMessage = null,
                         )
                     }
                     refreshTrackOptions()
+                    if (!alreadyRendered) {
+                        startFirstFrameWatchdog()
+                    }
                 }
                 Player.STATE_ENDED -> {
                     val current = uiState.value.currentChannel
@@ -393,6 +556,7 @@ class NativePlayerActivity : ComponentActivity() {
         }
 
         override fun onPlayerError(error: PlaybackException) {
+            frameWatchdogJob?.cancel()
             val httpError = findHttpResponseCodeException(error)
             val responseCode = httpError?.responseCode
 
@@ -408,9 +572,15 @@ class NativePlayerActivity : ComponentActivity() {
                 403 -> "Stream rejected by server (HTTP 403). This channel may be geo-restricted or require a refreshed token."
                 401 -> "Stream session expired (HTTP 401). Tap Retry to refresh."
                 404 -> "Stream link is currently offline (HTTP 404)."
-                else -> error.cause?.localizedMessage
-                    ?: error.errorCodeName
-                    ?: getString(R.string.error_playback_failed)
+                451 -> "Stream geo-restricted (HTTP 451)."
+                else -> buildString {
+                    append(error.errorCodeName)
+                    val causeMsg = error.cause?.localizedMessage ?: lastLoadErrorDetail
+                    if (!causeMsg.isNullOrBlank()) {
+                        append(": ")
+                        append(causeMsg)
+                    }
+                }
             }
             uiState.update {
                 it.copy(
@@ -419,6 +589,65 @@ class NativePlayerActivity : ComponentActivity() {
                     isPlaying = false,
                     showControls = true,
                     errorMessage = detail,
+                )
+            }
+        }
+    }
+
+    private fun startFirstFrameWatchdog() {
+        frameWatchdogJob?.cancel()
+        frameWatchdogJob = lifecycleScope.launch {
+            delay(6500L)
+            val state = uiState.value
+            if (state.firstFrameRendered || state.errorMessage != null) return@launch
+
+            val player = exoPlayer ?: return@launch
+            val tracks = player.currentTracks
+            val videoGroups = tracks.groups.filter { it.type == C.TRACK_TYPE_VIDEO }
+            val hasSelectedVideo = videoGroups.any { g ->
+                (0 until g.length).any { g.isTrackSelected(it) }
+            }
+            val hasSupportedVideo = videoGroups.any { g ->
+                (0 until g.length).any { g.isTrackSupported(it) }
+            }
+
+            // If video IS selected & supported but no frame appeared on current surface,
+            // auto-switch SurfaceView <-> TextureView once before showing a diagnostic error.
+            if (hasSelectedVideo && !surfaceFallbackAttempted) {
+                surfaceFallbackAttempted = true
+                val fallbackMode = if (state.surfaceMode == SurfaceMode.SURFACE) {
+                    SurfaceMode.TEXTURE
+                } else {
+                    SurfaceMode.SURFACE
+                }
+                uiState.update {
+                    it.copy(statusText = "No frame on ${state.surfaceMode.displayLabel} — trying ${fallbackMode.displayLabel}…")
+                }
+                mountPlayerView(fallbackMode)
+                delay(6500L)
+                if (uiState.value.firstFrameRendered || uiState.value.errorMessage != null) return@launch
+            }
+
+            val reason = when {
+                videoGroups.isEmpty() ->
+                    "No video track found in stream." + (lastLoadErrorDetail?.let { " ($it)" } ?: "")
+                !hasSupportedVideo -> {
+                    val sampleFmt = videoGroups.firstOrNull()?.getTrackFormat(0)
+                    val mime = sampleFmt?.sampleMimeType ?: "unknown"
+                    val res = if (sampleFmt != null && sampleFmt.width > 0) "${sampleFmt.width}x${sampleFmt.height}" else ""
+                    "Video codec/DRM not supported by this Fire TV ($mime $res). ClearKey=${FrameworkMediaDrm.isCryptoSchemeSupported(C.CLEARKEY_UUID)}."
+                }
+                else ->
+                    "Audio/stream connected but video frame failed to render on both SurfaceView and TextureView." +
+                        (lastLoadErrorDetail?.let { " ($it)" } ?: "")
+            }
+
+            uiState.update {
+                it.copy(
+                    isResolving = false,
+                    isBuffering = false,
+                    showControls = true,
+                    errorMessage = reason,
                 )
             }
         }
@@ -442,6 +671,9 @@ class NativePlayerActivity : ComponentActivity() {
         automationJob?.cancel()
         if (!isSilentRefresh) {
             autoRefreshJob?.cancel()
+            frameWatchdogJob?.cancel()
+            surfaceFallbackAttempted = false
+            lastLoadErrorDetail = null
             exoPlayer?.stop()
             sessionCookieJar.clear()
             requestContext = StreamRequestContext(
@@ -455,6 +687,8 @@ class NativePlayerActivity : ComponentActivity() {
                     currentChannel = channel,
                     isResolving = true,
                     isBuffering = false,
+                    firstFrameRendered = false,
+                    videoResolution = "",
                     errorMessage = null,
                     statusText = getString(R.string.status_resolving_stream),
                     formatBadge = "",
@@ -550,38 +784,63 @@ class NativePlayerActivity : ComponentActivity() {
             exoPlayer
         } ?: return
 
+        frameWatchdogJob?.cancel()
+        lastLoadErrorDetail = null
+        if (playerView?.player !== player) {
+            playerView?.player = player
+        }
+
         val okHttpDataSourceFactory = OkHttpDataSource.Factory(playbackOkHttpClient)
             .setUserAgent(null)
         val mediaSourceFactory = DefaultMediaSourceFactory(okHttpDataSourceFactory)
 
         val isDash = config.mimeType == MimeTypes.APPLICATION_MPD
         val needsClearKey = isDash && (config.licenseUrl.isNotBlank() || !config.clearKeyPayloadJson.isNullOrBlank())
-        val clearKeyUuid = if (needsClearKey) resolveSupportedClearKeyUuid() else null
-        val useMultiSession = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
 
-        val drmSessionManager: DefaultDrmSessionManager? = if (needsClearKey && clearKeyUuid != null) {
-            runCatching {
-                when {
-                    config.licenseUrl.isNotBlank() -> {
-                        val callback = HttpMediaDrmCallback(config.licenseUrl, okHttpDataSourceFactory)
-                        DefaultDrmSessionManager.Builder()
-                            .setUuidAndExoMediaDrmProvider(clearKeyUuid, FrameworkMediaDrm.DEFAULT_PROVIDER)
-                            .setMultiSession(useMultiSession)
-                            .setPlayClearSamplesWithoutKeys(true)
-                            .build(callback)
-                    }
-                    !config.clearKeyPayloadJson.isNullOrBlank() -> {
-                        val payloadBytes = config.clearKeyPayloadJson.toByteArray(StandardCharsets.UTF_8)
-                        val callback = LocalMediaDrmCallback(payloadBytes)
-                        DefaultDrmSessionManager.Builder()
-                            .setUuidAndExoMediaDrmProvider(clearKeyUuid, FrameworkMediaDrm.DEFAULT_PROVIDER)
-                            .setMultiSession(useMultiSession)
-                            .setPlayClearSamplesWithoutKeys(true)
-                            .build(callback)
-                    }
-                    else -> null
+        val drmSessionManager: DefaultDrmSessionManager? = if (needsClearKey) {
+            // Use FrameworkMediaDrm.isCryptoSchemeSupported(C.CLEARKEY_UUID), which automatically
+            // maps C.CLEARKEY_UUID -> C.COMMON_PSSH_UUID on API < 27 (Android 5.1.1 / Fire OS 5).
+            val clearKeySupported = runCatching {
+                FrameworkMediaDrm.isCryptoSchemeSupported(C.CLEARKEY_UUID)
+            }.getOrDefault(false)
+            if (!clearKeySupported) {
+                uiState.update {
+                    it.copy(
+                        isResolving = false,
+                        isBuffering = false,
+                        showControls = true,
+                        errorMessage = "ClearKey DRM is not supported by this device (Android ${Build.VERSION.RELEASE} / API ${Build.VERSION.SDK_INT}). Try a non-DRM HLS channel.",
+                    )
                 }
-            }.getOrNull()
+                return
+            }
+            try {
+                // CRITICAL FOR ANDROID 5.1.1 / FIRE OS 5 (API 22):
+                // 1. ALWAYS pass C.CLEARKEY_UUID (never C.COMMON_PSSH_UUID) so Media3 runs BOTH
+                //    FrameworkMediaDrm.adjustUuid() AND ClearKeyUtil.adjustResponseData() (base64url -> base64).
+                // 2. ALWAYS enable multiSession=true because JioTV DASH manifests use separate KIDs
+                //    for video and audio tracks (disabling multiSession causes black video!).
+                val callback = if (config.licenseUrl.isNotBlank()) {
+                    HttpMediaDrmCallback(config.licenseUrl, okHttpDataSourceFactory)
+                } else {
+                    LocalMediaDrmCallback(config.clearKeyPayloadJson!!.toByteArray(StandardCharsets.UTF_8))
+                }
+                DefaultDrmSessionManager.Builder()
+                    .setUuidAndExoMediaDrmProvider(C.CLEARKEY_UUID, FrameworkMediaDrm.DEFAULT_PROVIDER)
+                    .setMultiSession(true)
+                    .setPlayClearSamplesWithoutKeys(true)
+                    .build(callback)
+            } catch (e: Exception) {
+                uiState.update {
+                    it.copy(
+                        isResolving = false,
+                        isBuffering = false,
+                        showControls = true,
+                        errorMessage = "ClearKey DRM init failed: ${e.localizedMessage ?: e.javaClass.simpleName}",
+                    )
+                }
+                return
+            }
         } else {
             null
         }
@@ -599,16 +858,6 @@ class NativePlayerActivity : ComponentActivity() {
         player.setMediaSource(mediaSource)
         player.prepare()
         player.playWhenReady = true
-    }
-
-    private fun resolveSupportedClearKeyUuid(): java.util.UUID? {
-        return when {
-            runCatching { MediaDrm.isCryptoSchemeSupported(C.CLEARKEY_UUID) }.getOrDefault(false) ->
-                C.CLEARKEY_UUID
-            runCatching { MediaDrm.isCryptoSchemeSupported(C.COMMON_PSSH_UUID) }.getOrDefault(false) ->
-                C.COMMON_PSSH_UUID
-            else -> null
-        }
     }
 
     private fun scheduleAutoRefresh(channel: Channel) {

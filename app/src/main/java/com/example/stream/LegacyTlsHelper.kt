@@ -125,11 +125,17 @@ object LegacyTlsHelper {
         val keyStore = KeyStore.getInstance(KeyStore.getDefaultType()).apply {
             load(null, null)
         }
+        val pemText = context.resources.openRawResource(R.raw.modern_root_cas)
+            .bufferedReader(Charsets.UTF_8)
+            .use { it.readText() }
+        val pemRegex = Regex(
+            "-----BEGIN CERTIFICATE-----[\\s\\S]*?-----END CERTIFICATE-----"
+        )
         var index = 0
-        context.resources.openRawResource(R.raw.modern_root_cas).use { raw ->
-            val bis = BufferedInputStream(raw)
-            val certs = certFactory.generateCertificates(bis)
-            for (cert in certs) {
+        for (match in pemRegex.findAll(pemText)) {
+            val blockBytes = match.value.toByteArray(Charsets.US_ASCII)
+            runCatching {
+                val cert = certFactory.generateCertificate(java.io.ByteArrayInputStream(blockBytes))
                 keyStore.setCertificateEntry("modern_root_$index", cert)
                 index++
             }
