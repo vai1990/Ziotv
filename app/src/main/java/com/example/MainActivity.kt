@@ -17,6 +17,7 @@ import com.example.iptv.IptvPortalScreen
 import com.example.iptv.IptvViewModel
 import com.example.server.LocalServerState
 import com.example.stream.Channel
+import com.example.stream.LegacyTlsHelper
 import com.example.ui.theme.PlusTvTheme
 
 class MainActivity : ComponentActivity() {
@@ -26,6 +27,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
+        LegacyTlsHelper.init(this)
         window.setBackgroundDrawable(ColorDrawable(AndroidColor.parseColor("#070B14")))
 
         // Apply edge-to-edge on Android 6.0+ (API 23+); avoid Fire OS 5 / API 22 TV DecorView issues

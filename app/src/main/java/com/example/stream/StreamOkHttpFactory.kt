@@ -79,21 +79,22 @@ object StreamOkHttpFactory {
     const val TIVIMATE_USER_AGENT = "TiviMate/5.1.0 (Linux; Android 11)"
 
     fun createResolverClient(followRedirects: Boolean = true): OkHttpClient {
-        return OkHttpClient.Builder()
+        val builder = OkHttpClient.Builder()
             .connectTimeout(10, TimeUnit.SECONDS)
             .readTimeout(12, TimeUnit.SECONDS)
             .writeTimeout(10, TimeUnit.SECONDS)
             .followRedirects(followRedirects)
             .followSslRedirects(followRedirects)
             .retryOnConnectionFailure(true)
-            .build()
+        LegacyTlsHelper.configureBuilder(builder, includeResilientDns = true)
+        return builder.build()
     }
 
     fun createPlaybackClient(
         cookieJar: SessionCookieJar,
         contextProvider: () -> StreamRequestContext,
     ): OkHttpClient {
-        return OkHttpClient.Builder()
+        val builder = OkHttpClient.Builder()
             .connectTimeout(15, TimeUnit.SECONDS)
             .readTimeout(20, TimeUnit.SECONDS)
             .writeTimeout(15, TimeUnit.SECONDS)
@@ -102,7 +103,8 @@ object StreamOkHttpFactory {
             .retryOnConnectionFailure(true)
             .cookieJar(cookieJar)
             .addInterceptor(DynamicStreamHeaderInterceptor(contextProvider))
-            .build()
+        LegacyTlsHelper.configureBuilder(builder, includeResilientDns = true)
+        return builder.build()
     }
 
     private class DynamicStreamHeaderInterceptor(

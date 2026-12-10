@@ -1,9 +1,9 @@
 {
-  "versionCode": 11,
-  "versionName": "2.0",
+  "versionCode": 12,
+  "versionName": "2.1",
   "apkUrl": "https://github.com/vai1990/Ziotv/releases/latest/download/app-debug.apk",
   "releaseUrl": "https://github.com/vai1990/Ziotv/releases/latest",
-  "sha256": "d0b468a5a367cbddd71b8b3fea33a98ec67ad4b40f25184144f0eb8bd13e1cd4",
-  "sizeBytes": 22065572,
-  "notes": "Fixed Fire TV Stick 2nd Gen (Fire OS 5.2.9.5 / Android 5.1.1) black screen by replacing WebView with a 100% native Jetpack Compose 3-pane Pro IPTV interface with D-Pad focus navigation, live 3-day EPG inspector, and explicit full-screen ExoPlayer surface sizing."
+  "sha256": "c4c5f2c19991507793e2732361a5618a26ff025ca65560284584df2e28525978",
+  "sizeBytes": 22081535,
+  "notes": "Fixed channel playback on Fire TV Stick 2nd Gen (Fire OS 5.2.9.5 / Android 5.1.1): fixed Fire TV remote OK/Select activation, bundled modern TLS Root CAs with IPv4-first DoH DNS for Fire OS 5 HTTPS endpoints, enabled TextureView and decoder fallback on API 22-23, and improved Android 5.1.1 ClearKey DRM compatibility."
 }

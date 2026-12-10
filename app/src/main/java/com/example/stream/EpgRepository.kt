@@ -89,13 +89,15 @@ data class EpgNowNext(
  */
 class EpgRepository(context: Context) {
 
-    private val appContext = context.applicationContext
+    private val appContext = context.applicationContext.also { LegacyTlsHelper.init(it) }
 
     private val dohClient: OkHttpClient by lazy {
-        OkHttpClient.Builder()
-            .connectTimeout(6, TimeUnit.SECONDS)
-            .readTimeout(6, TimeUnit.SECONDS)
-            .build()
+        LegacyTlsHelper.configureBuilder(
+            OkHttpClient.Builder()
+                .connectTimeout(6, TimeUnit.SECONDS)
+                .readTimeout(6, TimeUnit.SECONDS),
+            includeResilientDns = false,
+        ).build()
     }
 
     private val resilientDns = object : Dns {
@@ -115,15 +117,17 @@ class EpgRepository(context: Context) {
         }
     }
 
-    private val httpClient: OkHttpClient = OkHttpClient.Builder()
-        .dns(resilientDns)
-        .connectTimeout(12, TimeUnit.SECONDS)
-        .readTimeout(30, TimeUnit.SECONDS)
-        .writeTimeout(12, TimeUnit.SECONDS)
-        .followRedirects(true)
-        .followSslRedirects(true)
-        .retryOnConnectionFailure(true)
-        .build()
+    private val httpClient: OkHttpClient = LegacyTlsHelper.configureBuilder(
+        OkHttpClient.Builder()
+            .dns(resilientDns)
+            .connectTimeout(12, TimeUnit.SECONDS)
+            .readTimeout(30, TimeUnit.SECONDS)
+            .writeTimeout(12, TimeUnit.SECONDS)
+            .followRedirects(true)
+            .followSslRedirects(true)
+            .retryOnConnectionFailure(true),
+        includeResilientDns = false,
+    ).build()
 
     private fun resolveViaDoh(hostname: String): List<InetAddress> {
         val encoded = URLEncoder.encode(hostname, "UTF-8")

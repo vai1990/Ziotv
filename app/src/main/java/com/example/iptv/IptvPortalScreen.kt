@@ -1,9 +1,11 @@
 package com.example.iptv
 
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.focusable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -50,7 +52,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
@@ -617,7 +618,8 @@ private fun TopBarPillBtn(
     onClick: () -> Unit,
     testTag: String = "",
 ) {
-    var isFocused by remember { mutableStateOf(false) }
+    val interactionSource = remember { MutableInteractionSource() }
+    val isFocused by interactionSource.collectIsFocusedAsState()
     val shape = RoundedCornerShape(7.dp)
     Box(
         modifier = Modifier
@@ -630,9 +632,11 @@ private fun TopBarPillBtn(
                 color = if (isFocused || isActive) ElectricCrimson else ObsidianOutline.copy(alpha = 0.5f),
                 shape = shape,
             )
-            .onFocusChanged { isFocused = it.isFocused }
-            .focusable()
-            .clickable(onClick = onClick)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = LocalIndication.current,
+                onClick = onClick,
+            )
             .padding(horizontal = 9.dp),
         contentAlignment = Alignment.Center,
     ) {
@@ -654,7 +658,8 @@ private fun TopBarIconBtn(
     badgeColor: Color? = null,
     testTag: String = "",
 ) {
-    var isFocused by remember { mutableStateOf(false) }
+    val interactionSource = remember { MutableInteractionSource() }
+    val isFocused by interactionSource.collectIsFocusedAsState()
     val shape = RoundedCornerShape(8.dp)
     Box(
         modifier = Modifier
@@ -667,9 +672,11 @@ private fun TopBarIconBtn(
                 color = if (isFocused) ElectricCrimson else Color.Transparent,
                 shape = shape,
             )
-            .onFocusChanged { isFocused = it.isFocused }
-            .focusable()
-            .clickable(onClick = onClick),
+            .clickable(
+                interactionSource = interactionSource,
+                indication = LocalIndication.current,
+                onClick = onClick,
+            ),
         contentAlignment = Alignment.Center,
     ) {
         Icon(
@@ -763,7 +770,8 @@ private fun FilterChipPill(
     isActive: Boolean,
     onClick: () -> Unit,
 ) {
-    var isFocused by remember { mutableStateOf(false) }
+    val interactionSource = remember { MutableInteractionSource() }
+    val isFocused by interactionSource.collectIsFocusedAsState()
     val shape = RoundedCornerShape(7.dp)
     Box(
         modifier = Modifier
@@ -775,9 +783,11 @@ private fun FilterChipPill(
                 color = if (isFocused || isActive) ElectricCrimson else ObsidianOutline.copy(alpha = 0.5f),
                 shape = shape,
             )
-            .onFocusChanged { isFocused = it.isFocused }
-            .focusable()
-            .clickable(onClick = onClick)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = LocalIndication.current,
+                onClick = onClick,
+            )
             .padding(horizontal = 11.dp),
         contentAlignment = Alignment.Center,
     ) {

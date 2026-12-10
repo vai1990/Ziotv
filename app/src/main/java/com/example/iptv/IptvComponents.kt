@@ -1,10 +1,12 @@
 package com.example.iptv
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.focusable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -41,6 +43,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -48,7 +51,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
@@ -241,7 +243,8 @@ private fun IptvGroupRow(
     onClick: () -> Unit,
     testTag: String,
 ) {
-    var isFocused by remember { mutableStateOf(false) }
+    val interactionSource = remember { MutableInteractionSource() }
+    val isFocused by interactionSource.collectIsFocusedAsState()
     val shape = RoundedCornerShape(8.dp)
     val bgBrush = when {
         isFocused -> Brush.horizontalGradient(listOf(BroadcastCyan.copy(alpha = 0.55f), ElectricCrimson.copy(alpha = 0.28f)))
@@ -261,9 +264,11 @@ private fun IptvGroupRow(
             .clip(shape)
             .background(bgBrush, shape)
             .border(if (isFocused) 2.dp else 1.dp, borderColor, shape)
-            .onFocusChanged { isFocused = it.isFocused }
-            .focusable()
-            .clickable(onClick = onClick)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = LocalIndication.current,
+                onClick = onClick,
+            )
             .padding(horizontal = 10.dp, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
@@ -309,7 +314,11 @@ fun IptvChannelRow(
     onToggleFavorite: () -> Unit,
 ) {
     val ch = item.channel
-    var isFocused by remember { mutableStateOf(false) }
+    val interactionSource = remember { MutableInteractionSource() }
+    val isFocused by interactionSource.collectIsFocusedAsState()
+    LaunchedEffect(isFocused) {
+        if (isFocused) onFocused()
+    }
     val shape = RoundedCornerShape(10.dp)
     val isHd = remember(ch.name) { ch.name.uppercase(Locale.US).contains("HD") }
     val progress = remember(epg) {
@@ -334,12 +343,11 @@ fun IptvChannelRow(
             .clip(shape)
             .background(bgColor, shape)
             .border(if (isFocused) 2.dp else 1.dp, borderColor, shape)
-            .onFocusChanged { focusState ->
-                isFocused = focusState.isFocused
-                if (focusState.isFocused) onFocused()
-            }
-            .focusable()
-            .clickable(onClick = onPlay)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = LocalIndication.current,
+                onClick = onPlay,
+            )
             .padding(horizontal = 10.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -488,7 +496,11 @@ fun IptvGuideRow(
     onOpenEpg: () -> Unit,
 ) {
     val ch = item.channel
-    var isFocused by remember { mutableStateOf(false) }
+    val interactionSource = remember { MutableInteractionSource() }
+    val isFocused by interactionSource.collectIsFocusedAsState()
+    LaunchedEffect(isFocused) {
+        if (isFocused) onFocused()
+    }
     val shape = RoundedCornerShape(10.dp)
     val progress = remember(epg) {
         if (epg != null) IptvViewModel.calcProgressFraction(epg.startEpochMs, epg.endEpochMs) else 0.35f
@@ -501,12 +513,11 @@ fun IptvGuideRow(
             .clip(shape)
             .background(if (isFocused) IptvRowFocused else IptvRowBg, shape)
             .border(if (isFocused) 2.dp else 1.dp, if (isFocused) ElectricCrimson else ObsidianOutline.copy(alpha = 0.4f), shape)
-            .onFocusChanged {
-                isFocused = it.isFocused
-                if (it.isFocused) onFocused()
-            }
-            .focusable()
-            .clickable(onClick = onOpenEpg)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = LocalIndication.current,
+                onClick = onOpenEpg,
+            )
             .padding(9.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -1044,7 +1055,8 @@ fun IptvActionPillButton(
     textColor: Color = TextPrimary,
     testTag: String = "",
 ) {
-    var isFocused by remember { mutableStateOf(false) }
+    val interactionSource = remember { MutableInteractionSource() }
+    val isFocused by interactionSource.collectIsFocusedAsState()
     val shape = RoundedCornerShape(8.dp)
     val bgBrush = if (isPrimary) {
         Brush.horizontalGradient(listOf(BroadcastCyan, Color(0xFF0284C7)))
@@ -1062,9 +1074,11 @@ fun IptvActionPillButton(
                 color = if (isFocused) ElectricCrimson else if (isPrimary) Color.Transparent else ObsidianOutline,
                 shape = shape,
             )
-            .onFocusChanged { isFocused = it.isFocused }
-            .focusable()
-            .clickable(onClick = onClick)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = LocalIndication.current,
+                onClick = onClick,
+            )
             .padding(horizontal = 12.dp),
         contentAlignment = Alignment.Center,
     ) {
@@ -1085,7 +1099,8 @@ fun IptvDayTabButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    var isFocused by remember { mutableStateOf(false) }
+    val interactionSource = remember { MutableInteractionSource() }
+    val isFocused by interactionSource.collectIsFocusedAsState()
     val shape = RoundedCornerShape(7.dp)
     Box(
         modifier = modifier
@@ -1097,9 +1112,11 @@ fun IptvDayTabButton(
                 color = if (isFocused || isActive) ElectricCrimson else ObsidianOutline.copy(alpha = 0.5f),
                 shape = shape,
             )
-            .onFocusChanged { isFocused = it.isFocused }
-            .focusable()
-            .clickable(onClick = onClick),
+            .clickable(
+                interactionSource = interactionSource,
+                indication = LocalIndication.current,
+                onClick = onClick,
+            ),
         contentAlignment = Alignment.Center,
     ) {
         Text(

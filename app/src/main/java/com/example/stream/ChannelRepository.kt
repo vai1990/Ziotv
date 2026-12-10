@@ -20,7 +20,7 @@ data class ChannelFetchResult(
 
 class ChannelRepository(context: Context) {
 
-    private val appContext = context.applicationContext
+    private val appContext = context.applicationContext.also { LegacyTlsHelper.init(it) }
     private val prefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
     /**
@@ -36,20 +36,24 @@ class ChannelRepository(context: Context) {
         }
     }
 
-    private val client: OkHttpClient = OkHttpClient.Builder()
-        .dns(ipv4FirstDns)
-        .connectTimeout(10, TimeUnit.SECONDS)
-        .readTimeout(12, TimeUnit.SECONDS)
-        .followRedirects(true)
-        .followSslRedirects(true)
-        .retryOnConnectionFailure(true)
-        .build()
+    private val client: OkHttpClient = LegacyTlsHelper.configureBuilder(
+        OkHttpClient.Builder()
+            .dns(ipv4FirstDns)
+            .connectTimeout(10, TimeUnit.SECONDS)
+            .readTimeout(12, TimeUnit.SECONDS)
+            .followRedirects(true)
+            .followSslRedirects(true)
+            .retryOnConnectionFailure(true),
+        includeResilientDns = false,
+    ).build()
 
-    private val dohLookupClient: OkHttpClient = OkHttpClient.Builder()
-        .connectTimeout(6, TimeUnit.SECONDS)
-        .readTimeout(6, TimeUnit.SECONDS)
-        .followRedirects(true)
-        .build()
+    private val dohLookupClient: OkHttpClient = LegacyTlsHelper.configureBuilder(
+        OkHttpClient.Builder()
+            .connectTimeout(6, TimeUnit.SECONDS)
+            .readTimeout(6, TimeUnit.SECONDS)
+            .followRedirects(true),
+        includeResilientDns = false,
+    ).build()
 
     /**
      * Returns immediately from SharedPreferences cache, or from the bundled real directory

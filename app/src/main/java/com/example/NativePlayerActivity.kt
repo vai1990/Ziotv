@@ -4,9 +4,11 @@ import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.content.res.Configuration
 import android.graphics.Color as AndroidColor
+import android.media.MediaDrm
 import android.os.Build
 import android.os.Bundle
 import android.view.KeyEvent
+import android.view.LayoutInflater
 import android.view.ViewGroup
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
@@ -35,12 +37,15 @@ import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.HttpDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
+import androidx.media3.exoplayer.DefaultLoadControl
+import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.drm.DefaultDrmSessionManager
 import androidx.media3.exoplayer.drm.FrameworkMediaDrm
 import androidx.media3.exoplayer.drm.HttpMediaDrmCallback
 import androidx.media3.exoplayer.drm.LocalMediaDrmCallback
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import com.example.player.AspectMode
@@ -51,6 +56,7 @@ import com.example.player.VideoQualityOption
 import com.example.stream.Channel
 import com.example.stream.ChannelRepository
 import com.example.stream.HybridStreamResolver
+import com.example.stream.LegacyTlsHelper
 import com.example.stream.ResolvedStreamConfig
 import com.example.stream.SessionCookieJar
 import com.example.stream.StreamOkHttpFactory
@@ -90,6 +96,7 @@ class NativePlayerActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
+        LegacyTlsHelper.init(this)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
             runCatching {
@@ -148,7 +155,13 @@ class NativePlayerActivity : ComponentActivity() {
                         AndroidView(
                             modifier = Modifier.fillMaxSize(),
                             factory = { ctx ->
-                                PlayerView(ctx).apply {
+                                val view = if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N) {
+                                    LayoutInflater.from(ctx)
+                                        .inflate(R.layout.player_view_texture, null, false) as PlayerView
+                                } else {
+                                    PlayerView(ctx)
+                                }
+                                view.apply {
                                     layoutParams = ViewGroup.LayoutParams(
                                         ViewGroup.LayoutParams.MATCH_PARENT,
                                         ViewGroup.LayoutParams.MATCH_PARENT,
@@ -305,8 +318,35 @@ class NativePlayerActivity : ComponentActivity() {
             .setUserAgent(null)
         val defaultMediaSourceFactory = DefaultMediaSourceFactory(dataSourceFactory)
 
-        exoPlayer = ExoPlayer.Builder(this)
+        // Enable decoder fallback so Fire TV Stick 2nd Gen (MediaTek MT8127 / API 22)
+        // never fails when a live channel uses an H.264/HEVC profile unsupported by HW codec.
+        val renderersFactory = DefaultRenderersFactory(this)
+            .setEnableDecoderFallback(true)
+
+        val trackSelector = DefaultTrackSelector(this).apply {
+            val paramsBuilder = buildUponParameters()
+                .setExceedRendererCapabilitiesIfNecessary(true)
+                .setExceedVideoConstraintsIfNecessary(true)
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N) {
+                paramsBuilder.setMaxVideoSize(1920, 1080)
+            }
+            setParameters(paramsBuilder)
+        }
+
+        // Memory-friendly live TV buffers for 1 GB RAM Fire TV Stick 2nd Gen
+        val loadControl = DefaultLoadControl.Builder()
+            .setBufferDurationsMs(
+                /* minBufferMs = */ 6_000,
+                /* maxBufferMs = */ 20_000,
+                /* bufferForPlaybackMs = */ 1_500,
+                /* bufferForPlaybackAfterRebufferMs = */ 3_000,
+            )
+            .build()
+
+        exoPlayer = ExoPlayer.Builder(this, renderersFactory)
             .setMediaSourceFactory(defaultMediaSourceFactory)
+            .setTrackSelector(trackSelector)
+            .setLoadControl(loadControl)
             .build()
             .apply {
                 playWhenReady = true
@@ -515,26 +555,35 @@ class NativePlayerActivity : ComponentActivity() {
         val mediaSourceFactory = DefaultMediaSourceFactory(okHttpDataSourceFactory)
 
         val isDash = config.mimeType == MimeTypes.APPLICATION_MPD
-        val drmSessionManager: DefaultDrmSessionManager? = when {
-            !isDash -> null
-            config.licenseUrl.isNotBlank() -> {
-                val callback = HttpMediaDrmCallback(config.licenseUrl, okHttpDataSourceFactory)
-                DefaultDrmSessionManager.Builder()
-                    .setUuidAndExoMediaDrmProvider(C.CLEARKEY_UUID, FrameworkMediaDrm.DEFAULT_PROVIDER)
-                    .setMultiSession(true)
-                    .setPlayClearSamplesWithoutKeys(true)
-                    .build(callback)
-            }
-            !config.clearKeyPayloadJson.isNullOrBlank() -> {
-                val payloadBytes = config.clearKeyPayloadJson.toByteArray(StandardCharsets.UTF_8)
-                val callback = LocalMediaDrmCallback(payloadBytes)
-                DefaultDrmSessionManager.Builder()
-                    .setUuidAndExoMediaDrmProvider(C.CLEARKEY_UUID, FrameworkMediaDrm.DEFAULT_PROVIDER)
-                    .setMultiSession(true)
-                    .setPlayClearSamplesWithoutKeys(true)
-                    .build(callback)
-            }
-            else -> null
+        val needsClearKey = isDash && (config.licenseUrl.isNotBlank() || !config.clearKeyPayloadJson.isNullOrBlank())
+        val clearKeyUuid = if (needsClearKey) resolveSupportedClearKeyUuid() else null
+        val useMultiSession = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
+
+        val drmSessionManager: DefaultDrmSessionManager? = if (needsClearKey && clearKeyUuid != null) {
+            runCatching {
+                when {
+                    config.licenseUrl.isNotBlank() -> {
+                        val callback = HttpMediaDrmCallback(config.licenseUrl, okHttpDataSourceFactory)
+                        DefaultDrmSessionManager.Builder()
+                            .setUuidAndExoMediaDrmProvider(clearKeyUuid, FrameworkMediaDrm.DEFAULT_PROVIDER)
+                            .setMultiSession(useMultiSession)
+                            .setPlayClearSamplesWithoutKeys(true)
+                            .build(callback)
+                    }
+                    !config.clearKeyPayloadJson.isNullOrBlank() -> {
+                        val payloadBytes = config.clearKeyPayloadJson.toByteArray(StandardCharsets.UTF_8)
+                        val callback = LocalMediaDrmCallback(payloadBytes)
+                        DefaultDrmSessionManager.Builder()
+                            .setUuidAndExoMediaDrmProvider(clearKeyUuid, FrameworkMediaDrm.DEFAULT_PROVIDER)
+                            .setMultiSession(useMultiSession)
+                            .setPlayClearSamplesWithoutKeys(true)
+                            .build(callback)
+                    }
+                    else -> null
+                }
+            }.getOrNull()
+        } else {
+            null
         }
 
         if (drmSessionManager != null) {
@@ -550,6 +599,16 @@ class NativePlayerActivity : ComponentActivity() {
         player.setMediaSource(mediaSource)
         player.prepare()
         player.playWhenReady = true
+    }
+
+    private fun resolveSupportedClearKeyUuid(): java.util.UUID? {
+        return when {
+            runCatching { MediaDrm.isCryptoSchemeSupported(C.CLEARKEY_UUID) }.getOrDefault(false) ->
+                C.CLEARKEY_UUID
+            runCatching { MediaDrm.isCryptoSchemeSupported(C.COMMON_PSSH_UUID) }.getOrDefault(false) ->
+                C.COMMON_PSSH_UUID
+            else -> null
+        }
     }
 
     private fun scheduleAutoRefresh(channel: Channel) {
