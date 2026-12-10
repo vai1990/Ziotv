@@ -673,7 +673,7 @@ private fun ErrorOverlayCard(
         color = ObsidianSurface.copy(alpha = 0.95f),
         border = BorderStroke(1.dp, ElectricCrimson.copy(alpha = 0.45f)),
         modifier = modifier
-            .widthIn(max = 390.dp)
+            .widthIn(max = 460.dp)
             .padding(horizontal = 24.dp)
             .testTag("player_error_card"),
     ) {
@@ -706,16 +706,18 @@ private fun ErrorOverlayCard(
             ) {
                 Button(
                     onClick = onRetry,
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = ElectricCrimson),
                     modifier = Modifier.testTag("player_retry_button"),
                 ) {
                     Icon(Icons.Filled.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text(stringResource(R.string.label_retry))
+                    Text(stringResource(R.string.label_retry), maxLines = 1, softWrap = false)
                 }
                 if (hasNextChannel) {
                     Button(
                         onClick = onNextChannel,
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
                         colors = ButtonDefaults.buttonColors(
                             containerColor = ObsidianSurfaceHigh,
                             contentColor = TextPrimary,
@@ -724,18 +726,19 @@ private fun ErrorOverlayCard(
                     ) {
                         Icon(Icons.Filled.SkipNext, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(4.dp))
-                        Text(stringResource(R.string.label_next))
+                        Text(stringResource(R.string.label_next), maxLines = 1, softWrap = false)
                     }
                 }
                 Button(
                     onClick = onOpenChannels,
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = ObsidianSurfaceHigh,
                         contentColor = TextPrimary,
                     ),
                     modifier = Modifier.testTag("player_error_channels_button"),
                 ) {
-                    Text(stringResource(R.string.label_channels))
+                    Text(stringResource(R.string.label_channels), maxLines = 1, softWrap = false)
                 }
             }
         }

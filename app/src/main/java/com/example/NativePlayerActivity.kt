@@ -407,14 +407,15 @@ class NativePlayerActivity : ComponentActivity() {
         val trackSelector = DefaultTrackSelector(this).apply {
             val paramsBuilder = buildUponParameters()
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N) {
-                // Fire TV Stick 2nd Gen (MT8127 / API 22): prefer hardware H.264 (AVC) and
-                // keep default auto-selection within 720p @ 30fps so MT8127 never picks
-                // HEVC or 1080p50/60 profiles that decode as black frames.
+                // Fire TV Stick 2nd Gen (MT8127 / API 22): prefer H.264 first, then HEVC,
+                // keep default auto-selection within 720p @ 30fps, and ALLOW tracks that report
+                // FORMAT_EXCEEDS_CAPABILITIES so HEVC-only JioTV HD channels (e.g. Star Plus HD
+                // video/hevc 1280x720) still play via OMX.MTK.VIDEO.DECODER.HEVC / OMX.google.hevc.decoder!
                 paramsBuilder
-                    .setPreferredVideoMimeTypes(MimeTypes.VIDEO_H264)
+                    .setPreferredVideoMimeTypes(MimeTypes.VIDEO_H264, MimeTypes.VIDEO_H265)
                     .setMaxVideoSize(1280, 720)
                     .setMaxVideoFrameRate(30)
-                    .setExceedRendererCapabilitiesIfNecessary(false)
+                    .setExceedRendererCapabilitiesIfNecessary(true)
                     .setExceedVideoConstraintsIfNecessary(true)
             } else {
                 paramsBuilder
@@ -650,8 +651,8 @@ class NativePlayerActivity : ComponentActivity() {
             val hasSelectedVideo = videoGroups.any { g ->
                 (0 until g.length).any { g.isTrackSelected(it) }
             }
-            val hasSupportedVideo = videoGroups.any { g ->
-                (0 until g.length).any { g.isTrackSupported(it) }
+            val hasPlayableVideo = videoGroups.any { g ->
+                (0 until g.length).any { g.isTrackSupported(it, /* allowExceedsCapabilities = */ true) }
             }
 
             // Only try TextureView fallback for non-DRM streams; DRM video requires SurfaceView.
@@ -674,11 +675,24 @@ class NativePlayerActivity : ComponentActivity() {
             val reason = when {
                 videoGroups.isEmpty() ->
                     "No video track found in stream." + (lastLoadErrorDetail?.let { " ($it)" } ?: "")
-                !hasSupportedVideo -> {
-                    val sampleFmt = videoGroups.firstOrNull()?.getTrackFormat(0)
+                !hasPlayableVideo -> {
+                    val sampleGroup = videoGroups.firstOrNull()
+                    val sampleFmt = sampleGroup?.getTrackFormat(0)
                     val mime = sampleFmt?.sampleMimeType ?: "unknown"
                     val res = if (sampleFmt != null && sampleFmt.width > 0) "${sampleFmt.width}x${sampleFmt.height}" else ""
-                    "Video codec/DRM not supported by this Fire TV ($mime $res). ClearKey=${FrameworkMediaDrm.isCryptoSchemeSupported(C.CLEARKEY_UUID)}."
+                    val supportLabel = when (sampleGroup?.getTrackSupport(0)) {
+                        C.FORMAT_HANDLED -> "HANDLED"
+                        C.FORMAT_EXCEEDS_CAPABILITIES -> "EXCEEDS_CAP"
+                        C.FORMAT_UNSUPPORTED_DRM -> "NO_DRM"
+                        C.FORMAT_UNSUPPORTED_SUBTYPE -> "NO_CODEC"
+                        else -> "UNSUPPORTED"
+                    }
+                    val decoders = runCatching {
+                        FireTvCompatDrm.createNonSecureMediaCodecSelector()
+                            .getDecoderInfos(mime, false, false)
+                            .joinToString(",") { it.name }
+                    }.getOrDefault("")
+                    "Video codec/DRM not supported ($mime $res, $supportLabel). Decoders=[$decoders]."
                 }
                 else ->
                     "Audio/stream connected but video frame failed to render on SurfaceView." +
@@ -1054,7 +1068,7 @@ class NativePlayerActivity : ComponentActivity() {
         for (group in tracks.groups) {
             if (group.type == C.TRACK_TYPE_VIDEO) {
                 for (i in 0 until group.length) {
-                    if (!group.isTrackSupported(i)) continue
+                    if (!group.isTrackSupported(i, /* allowExceedsCapabilities = */ true)) continue
                     val fmt = group.getTrackFormat(i)
                     val height = fmt.height
                     val bitrateKbps = if (fmt.bitrate > 0) fmt.bitrate / 1000 else 0

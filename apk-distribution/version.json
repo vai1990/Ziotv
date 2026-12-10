@@ -1,9 +1,9 @@
 {
-  "versionCode": 14,
-  "versionName": "2.3",
+  "versionCode": 15,
+  "versionName": "2.4",
   "apkUrl": "https://github.com/vai1990/Ziotv/releases/latest/download/app-debug.apk",
   "releaseUrl": "https://github.com/vai1990/Ziotv/releases/latest",
-  "sha256": "55b89dd1a6e800f98979011e094319b4ab8e5e55d31a1ac8f05a612177435e46",
-  "sizeBytes": 22114567,
-  "notes": "Fixed Fire TV Stick 2nd Gen (Fire OS 5 / MT8127) UREE_OpenFd / MediaCodec$CryptoException video crash: enforced SurfaceView for DRM streams outside Compose, forced Widevine securityLevel=L3 and non-secure ClearKey/L3 decoding (requiresSecureDecoder=false, forceAllowInsecureDecoderComponents=true), and filtered .secure video decoders (OMX.MTK.VIDEO.DECODER.AVC.secure) so non-secure OMX.MTK.VIDEO.DECODER.AVC plays video smoothly."
+  "sha256": "caee439c9596db9a379a661d8953dc3e99e016b11f0c0e5cbb338a9cbaa52702",
+  "sizeBytes": 22115563,
+  "notes": "Fixed HEVC (video/hevc 1280x720) playback on Fire TV Stick 2nd Gen (Fire OS 5 / MT8127): re-enabled exceedRendererCapabilitiesIfNecessary with H.264/HEVC preference so HEVC-only JioTV HD channels (like Star Plus HD) decode via non-secure HW/SW decoders instead of being rejected, fixed error dialog button wrapping, and added decoder diagnostics."
 }
