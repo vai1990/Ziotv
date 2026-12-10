@@ -16,8 +16,8 @@ android {
     applicationId = "com.aistudio.plustv.kxmvqp"
     minSdk = 22
     targetSdk = 36
-    versionCode = 10
-    versionName = "1.9"
+    versionCode = 11
+    versionName = "2.0"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }

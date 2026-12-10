@@ -1,9 +1,9 @@
 {
-  "versionCode": 10,
-  "versionName": "1.9",
+  "versionCode": 11,
+  "versionName": "2.0",
   "apkUrl": "https://github.com/vai1990/Ziotv/releases/latest/download/app-debug.apk",
   "releaseUrl": "https://github.com/vai1990/Ziotv/releases/latest",
-  "sha256": "13073393d2b644303b113f1015e3e4a2ace180f27426821d2fa66334b176ce11",
-  "sizeBytes": 21883663,
-  "notes": "Pro IPTV / TiviMate-style dark obsidian & broadcast cyan layout: 3-pane IPTV Groups + numbered channel list + live EPG inspector for Fire TV & landscape, adaptive IPTV mobile layout + 3-day EPG drawer, matching IPTV Web App, and Android 5.1.1 / Fire OS 5 compatibility."
+  "sha256": "d0b468a5a367cbddd71b8b3fea33a98ec67ad4b40f25184144f0eb8bd13e1cd4",
+  "sizeBytes": 22065572,
+  "notes": "Fixed Fire TV Stick 2nd Gen (Fire OS 5.2.9.5 / Android 5.1.1) black screen by replacing WebView with a 100% native Jetpack Compose 3-pane Pro IPTV interface with D-Pad focus navigation, live 3-day EPG inspector, and explicit full-screen ExoPlayer surface sizing."
 }

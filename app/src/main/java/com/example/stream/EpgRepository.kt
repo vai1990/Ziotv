@@ -61,6 +61,20 @@ data class EpgProgram(
     }
 }
 
+data class EpgNowNext(
+    val epgId: String,
+    val title: String,
+    val description: String,
+    val category: String,
+    val posterUrl: String,
+    val startEpochMs: Long,
+    val endEpochMs: Long,
+    val startLabel: String,
+    val endLabel: String,
+    val nextTitle: String = "",
+    val nextStartLabel: String = "",
+)
+
 /**
  * Electronic Program Guide (EPG) repository powered primarily by
  * `https://avkb.short.gy/jioepg.xml.gz` (XMLTV JioTV EPG feed).
@@ -239,6 +253,83 @@ class EpgRepository(context: Context) {
         }
 
         root.toString()
+    }
+
+    /**
+     * Builds a typed Kotlin map of Now/Next EPG summaries keyed by channelId and `name:<normalized>`
+     * so native Compose screens render live EPG with zero JSON parsing overhead.
+     */
+    suspend fun buildNowNextSummaryMap(forceRefresh: Boolean = false): Map<String, EpgNowNext> =
+        withContext(Dispatchers.IO) {
+            ensureBulkEpgLoaded(forceRefresh)
+            val now = System.currentTimeMillis()
+            val out = HashMap<String, EpgNowNext>(bulkIndex.size * 2)
+            val idToSummary = HashMap<String, EpgNowNext>(bulkIndex.size)
+
+            for ((chId, list) in bulkIndex) {
+                if (list.isEmpty()) continue
+                val (current, next) = pickCurrentAndNext(list, now)
+                if (current != null) {
+                    val entry = EpgNowNext(
+                        epgId = chId,
+                        title = current.title,
+                        description = current.description,
+                        category = current.category,
+                        posterUrl = current.posterUrl,
+                        startEpochMs = current.startEpochMs,
+                        endEpochMs = current.endEpochMs,
+                        startLabel = EpgProgram.formatClockTime(current.startEpochMs),
+                        endLabel = EpgProgram.formatClockTime(current.endEpochMs),
+                        nextTitle = next?.title.orEmpty(),
+                        nextStartLabel = next?.let { EpgProgram.formatClockTime(it.startEpochMs) }.orEmpty(),
+                    )
+                    idToSummary[chId] = entry
+                    out[chId] = entry
+                }
+            }
+
+            for ((normName, chId) in nameToIdExact) {
+                val summary = idToSummary[chId] ?: continue
+                out["name:$normName"] = summary
+            }
+            for ((baseName, chId) in nameToIdBase) {
+                val key = "name:$baseName"
+                if (!out.containsKey(key)) {
+                    val summary = idToSummary[chId] ?: continue
+                    out[key] = summary
+                }
+            }
+            out
+        }
+
+    /**
+     * Fetches the typed list of programs for a channel and dayOffset (-1, 0, +1).
+     */
+    suspend fun fetchChannelSchedulePrograms(
+        channelId: String,
+        dayOffset: Int = 0,
+        channelName: String = "",
+    ): List<EpgProgram> = withContext(Dispatchers.IO) {
+        val cleanId = channelId.trim()
+        val cleanName = channelName.trim()
+        ensureBulkEpgLoaded(false)
+
+        val resolvedId = resolveEpgChannelId(cleanId, cleanName)
+        val now = System.currentTimeMillis()
+        if (resolvedId != null) {
+            val allProgs = bulkIndex[resolvedId].orEmpty()
+            val dayList = selectProgramsForDay(allProgs, dayOffset, now)
+            if (dayList.isNotEmpty()) {
+                return@withContext dayList
+            }
+        }
+        if (cleanId.isNotEmpty()) {
+            val fallbackDirect = fetchOfficialJioEpgFallback(cleanId, dayOffset)
+            if (fallbackDirect.isNotEmpty()) {
+                return@withContext fallbackDirect
+            }
+        }
+        emptyList()
     }
 
     /**
