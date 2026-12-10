@@ -1,9 +1,9 @@
 {
-  "versionCode": 9,
-  "versionName": "1.8",
-  "sha256": "a19adb5aac2b1692f4108e722fcff0800d90e3f0479a7b54a4ff80e41651a098",
-  "apkSizeBytes": 21882098,
+  "versionCode": 10,
+  "versionName": "1.9",
   "apkUrl": "https://github.com/vai1990/Ziotv/releases/latest/download/app-debug.apk",
-  "releasePageUrl": "https://github.com/vai1990/Ziotv/releases/latest",
-  "releaseNotes": "Android 5.1.1 (API 22) & Fire OS 5.2.9.5 (Fire TV Stick 2nd Gen AFTT) support with v1 APK signing, TV Banner, Leanback launcher, and Fire TV Remote D-Pad controls."
+  "releaseUrl": "https://github.com/vai1990/Ziotv/releases/latest",
+  "sha256": "13073393d2b644303b113f1015e3e4a2ace180f27426821d2fa66334b176ce11",
+  "sizeBytes": 21883663,
+  "notes": "Pro IPTV / TiviMate-style dark obsidian & broadcast cyan layout: 3-pane IPTV Groups + numbered channel list + live EPG inspector for Fire TV & landscape, adaptive IPTV mobile layout + 3-day EPG drawer, matching IPTV Web App, and Android 5.1.1 / Fire OS 5 compatibility."
 }

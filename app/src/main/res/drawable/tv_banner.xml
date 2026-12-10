@@ -5,50 +5,53 @@
     android:viewportWidth="320"
     android:viewportHeight="180">
 
-    <!-- Deep JioTV Navy Background -->
+    <!-- Deep IPTV Obsidian Canvas -->
     <path
-        android:fillColor="#0C0F1A"
+        android:fillColor="#070B14"
         android:pathData="M0,0h320v180h-320z" />
 
-    <!-- Subtle Accent Diagonal Band -->
+    <!-- Subtle Steel-Blue Diagonal Panel -->
     <path
-        android:fillColor="#14192B"
-        android:pathData="M0,120 L320,60 L320,180 L0,180 Z" />
+        android:fillColor="#0F1624"
+        android:pathData="M0,118 L320,56 L320,180 L0,180 Z" />
 
-    <!-- Crimson Red Accent Top Bar -->
+    <!-- Broadcast Cyan Top Accent Bar -->
     <path
-        android:fillColor="#E50914"
-        android:pathData="M0,0h320v6h-320z" />
+        android:fillColor="#00C2FF"
+        android:pathData="M0,0h320v5h-320z" />
 
-    <!-- Circular Red TV Badge -->
+    <!-- IPTV Emblem Rounded Badge -->
     <path
-        android:fillColor="#E50914"
-        android:pathData="M78,90 m-36,0 a36,36 0 1,0 72,0 a36,36 0 1,0 -72,0" />
+        android:fillColor="#2563EB"
+        android:pathData="M50,54 h56 a14,14 0 0,1 14,14 v44 a14,14 0 0,1 -14,14 h-56 a14,14 0 0,1 -14,-14 v-44 a14,14 0 0,1 14,-14 z" />
 
-    <!-- White Play Triangle inside Circle -->
+    <!-- Crisp Play Icon inside IPTV Badge -->
     <path
-        android:fillColor="#FFFFFF"
-        android:pathData="M68,72 L98,90 L68,108 Z" />
+        android:fillColor="#00C2FF"
+        android:pathData="M67,71 L97,90 L67,109 Z" />
 
-    <!-- Stylized LIVE Signal Waves -->
+    <!-- PlusTV IPTV Wordmark -->
     <path
-        android:fillColor="#FFFFFF"
-        android:pathData="M134,64 h16 c10,0 16,6 16,15 c0,9 -6,15 -16,15 h-8 v18 h-8 z M142,72 v14 h8 c5,0 8,-3 8,-7 c0,-4 -3,-7 -8,-7 z" />
+        android:fillColor="#F8FAFC"
+        android:pathData="M136,64 h16 c10,0 16,6 16,15 c0,9 -6,15 -16,15 h-8 v18 h-8 z M144,72 v14 h8 c5,0 8,-3 8,-7 c0,-4 -3,-7 -8,-7 z" />
     <path
-        android:fillColor="#FFFFFF"
-        android:pathData="M174,64 h8 v48 h-8 z" />
+        android:fillColor="#F8FAFC"
+        android:pathData="M176,64 h8 v48 h-8 z" />
     <path
-        android:fillColor="#FFFFFF"
-        android:pathData="M190,78 h8 v20 c0,5 3,8 8,8 c5,0 8,-3 8,-8 v-20 h8 v34 h-8 v-4 c-2,3 -6,5 -10,5 c-8,0 -14,-6 -14,-15 z" />
+        android:fillColor="#F8FAFC"
+        android:pathData="M192,78 h8 v20 c0,5 3,8 8,8 c5,0 8,-3 8,-8 v-20 h8 v34 h-8 v-4 c-2,3 -6,5 -10,5 c-8,0 -14,-6 -14,-15 z" />
     <path
-        android:fillColor="#E50914"
-        android:pathData="M234,64 h34 v8 h-13 v40 h-8 v-40 h-13 z" />
+        android:fillColor="#00C2FF"
+        android:pathData="M236,64 h34 v8 h-13 v40 h-8 v-40 h-13 z" />
     <path
-        android:fillColor="#E50914"
-        android:pathData="M270,64 h9 l10,36 l10,-36 h9 l-15,48 h-8 z" />
+        android:fillColor="#00C2FF"
+        android:pathData="M272,64 h9 l10,36 l10,-36 h9 l-15,48 h-8 z" />
 
-    <!-- Live Pill Underline -->
+    <!-- Live IPTV Accent Bar -->
     <path
-        android:fillColor="#2E6BFF"
-        android:pathData="M134,124 h174 v4 h-174 z" />
+        android:fillColor="#00C2FF"
+        android:pathData="M136,124 h120 v4 h-120 z" />
+    <path
+        android:fillColor="#FF3B4E"
+        android:pathData="M264,124 h42 v4 h-42 z" />
 </vector>

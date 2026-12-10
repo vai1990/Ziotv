@@ -3,24 +3,26 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>PlusTV — JioTV Style Live TV &amp; EPG Web</title>
+  <title>PlusTV — Pro IPTV &amp; Live EPG Web</title>
   <script src="https://cdn.jsdelivr.net/npm/dashjs@4.7.4/dist/dash.all.min.js" onerror="this.onerror=null;this.src='https://unpkg.com/dashjs@4.7.4/dist/dash.all.min.js';"></script>
   <script src="https://cdn.jsdelivr.net/npm/shaka-player@4.11.2/dist/shaka-player.compiled.min.js" onerror="this.onerror=null;this.src='https://unpkg.com/shaka-player@4.11.2/dist/shaka-player.compiled.min.js';"></script>
   <script src="https://cdn.jsdelivr.net/npm/hls.js@1.5.15/dist/hls.min.js" onerror="this.onerror=null;this.src='https://unpkg.com/hls.js@1.5.15/dist/hls.min.js';"></script>
   <style>
     :root {
-      --jio-bg: #0c0f1a;
-      --jio-surface: #14192b;
-      --jio-surface-hi: #1c233a;
-      --jio-surface-bright: #252e4a;
-      --jio-border: rgba(166, 176, 201, 0.14);
-      --jio-red: #e50914;
-      --jio-red-glow: rgba(229, 9, 20, 0.34);
-      --jio-blue: #2e6bff;
-      --jio-green: #22c55e;
-      --jio-text: #ffffff;
-      --jio-text-2: #a6b0c9;
-      --jio-text-3: #6d7894;
+      --jio-bg: #070b14;
+      --jio-surface: #0f1624;
+      --jio-surface-hi: #162033;
+      --jio-surface-bright: #1e2b44;
+      --jio-border: rgba(148, 175, 220, 0.16);
+      --jio-red: #00c2ff;
+      --jio-red-glow: rgba(0, 194, 255, 0.34);
+      --jio-live: #ff3b4e;
+      --jio-gold: #f5b938;
+      --jio-blue: #2563eb;
+      --jio-green: #10d876;
+      --jio-text: #f3f7ff;
+      --jio-text-2: #94a8c7;
+      --jio-text-3: #5c7091;
     }
 
     * { box-sizing: border-box; }
@@ -44,7 +46,7 @@
       align-items: center;
       justify-content: space-between;
       gap: 16px;
-      background: rgba(12, 15, 26, 0.96);
+      background: rgba(7, 11, 20, 0.96);
       backdrop-filter: blur(14px);
       -webkit-backdrop-filter: blur(14px);
       border-bottom: 1px solid var(--jio-border);
@@ -58,25 +60,38 @@
     }
 
     .jio-circle {
-      width: 38px;
-      height: 38px;
-      border-radius: 50%;
-      background: radial-gradient(circle at 30% 30%, #ff2a36 0%, var(--jio-red) 70%, #a8060e 100%);
+      width: 36px;
+      height: 36px;
+      border-radius: 10px;
+      background: linear-gradient(135deg, #00c2ff 0%, #2563eb 100%);
       display: flex;
       align-items: center;
       justify-content: center;
       font-weight: 900;
       font-size: 13px;
-      color: #fff;
+      color: #031524;
       box-shadow: 0 4px 16px var(--jio-red-glow);
     }
 
     .jio-title {
-      font-size: 20px;
+      font-size: 19px;
       font-weight: 800;
-      letter-spacing: -0.4px;
+      letter-spacing: -0.3px;
+      display: flex;
+      align-items: center;
+      gap: 6px;
     }
     .jio-title span { color: var(--jio-red); }
+    .iptv-tag {
+      font-size: 10px;
+      font-weight: 900;
+      letter-spacing: 0.7px;
+      padding: 2px 6px;
+      border-radius: 5px;
+      background: rgba(0, 194, 255, 0.14);
+      border: 1px solid rgba(0, 194, 255, 0.42);
+      color: #6ce0ff;
+    }
 
     .jio-search-box {
       flex: 1;
@@ -85,12 +100,12 @@
 
     .jio-search-box input {
       width: 100%;
-      height: 40px;
-      border-radius: 999px;
+      height: 38px;
+      border-radius: 10px;
       border: 1px solid var(--jio-surface-bright);
       background: var(--jio-surface);
       color: var(--jio-text);
-      padding: 0 18px;
+      padding: 0 16px;
       font-size: 14px;
       outline: none;
     }
@@ -110,7 +125,7 @@
       gap: 6px;
       height: 36px;
       padding: 0 14px;
-      border-radius: 999px;
+      border-radius: 9px;
       border: 1px solid var(--jio-border);
       background: var(--jio-surface-hi);
       color: var(--jio-text);
@@ -120,9 +135,9 @@
       text-decoration: none;
       white-space: nowrap;
     }
-    .btn:hover { background: var(--jio-surface-bright); }
-    .btn.primary { background: var(--jio-red); border-color: var(--jio-red); color: #fff; }
-    .btn.primary:hover { background: #c70711; }
+    .btn:hover { background: var(--jio-surface-bright); border-color: rgba(0, 194, 255, 0.35); }
+    .btn.primary { background: linear-gradient(135deg, #00c2ff 0%, #2563eb 100%); border-color: transparent; color: #fff; }
+    .btn.primary:hover { filter: brightness(1.08); }
 
     .count-pill {
       font-size: 12px;
@@ -267,9 +282,9 @@
       border-radius: 5px;
       text-transform: uppercase;
     }
-    .badge.live { background: var(--jio-red); color: #fff; }
-    .badge.src { background: var(--jio-surface-bright); color: #dbe6ff; }
-    .badge.hls { background: rgba(34, 197, 94, 0.2); color: #4ade80; }
+    .badge.live { background: var(--jio-live); color: #fff; }
+    .badge.src { background: var(--jio-surface-bright); color: #b8e9ff; }
+    .badge.hls { background: rgba(16, 216, 118, 0.18); color: #5ef2a5; }
 
     .controls-bar {
       display: flex;
@@ -334,7 +349,7 @@
       cursor: pointer;
     }
     .epg-day-pill.active {
-      background: var(--jio-red);
+      background: var(--jio-blue);
       border-color: var(--jio-red);
       color: #fff;
     }
@@ -351,7 +366,7 @@
     .epg-card {
       background: var(--jio-surface-hi);
       border: 1px solid var(--jio-border);
-      border-radius: 12px;
+      border-radius: 10px;
       padding: 10px;
       display: flex;
       flex-direction: column;
@@ -359,7 +374,7 @@
     }
     .epg-card.is-live {
       border-color: var(--jio-red);
-      background: linear-gradient(135deg, rgba(229, 9, 20, 0.16) 0%, var(--jio-surface-hi) 65%);
+      background: linear-gradient(135deg, rgba(0, 194, 255, 0.16) 0%, var(--jio-surface-hi) 65%);
     }
     .epg-card-time { font-size: 11px; font-weight: 700; color: var(--jio-text-2); display: flex; align-items: center; gap: 6px; }
     .epg-card-title { font-size: 13.5px; font-weight: 700; color: var(--jio-text); }
@@ -389,7 +404,7 @@
       border: 1px solid var(--jio-border);
       background: var(--jio-bg);
       color: var(--jio-text-2);
-      border-radius: 999px;
+      border-radius: 8px;
       padding: 6px 12px;
       font-size: 12px;
       font-weight: 700;
@@ -397,7 +412,7 @@
       cursor: pointer;
     }
     .cat-chip.active {
-      background: var(--jio-red);
+      background: var(--jio-blue);
       border-color: var(--jio-red);
       color: #fff;
     }
@@ -414,7 +429,7 @@
     .channel-list {
       display: flex;
       flex-direction: column;
-      gap: 8px;
+      gap: 6px;
       max-height: calc(100vh - 205px);
       overflow-y: auto;
       padding-right: 4px;
@@ -429,19 +444,19 @@
       align-items: center;
       gap: 10px;
       padding: 9px 10px;
-      border-radius: 12px;
+      border-radius: 10px;
       border: 1px solid var(--jio-border);
       background: var(--jio-bg);
       cursor: pointer;
       transition: border-color 0.14s ease, background 0.14s ease;
     }
-    .ch-item:hover { background: var(--jio-surface-hi); border-color: rgba(46, 107, 255, 0.45); }
-    .ch-item.active { background: rgba(229, 9, 20, 0.14); border-color: var(--jio-red); }
+    .ch-item:hover { background: var(--jio-surface-hi); border-color: rgba(0, 194, 255, 0.45); }
+    .ch-item.active { background: rgba(37, 99, 235, 0.22); border-color: var(--jio-red); box-shadow: inset 3px 0 0 var(--jio-red); }
 
     .ch-logo {
       width: 44px;
       height: 44px;
-      border-radius: 10px;
+      border-radius: 8px;
       background: #ffffff;
       object-fit: contain;
       padding: 4px;
@@ -450,7 +465,7 @@
     .ch-logo-fallback {
       width: 44px;
       height: 44px;
-      border-radius: 10px;
+      border-radius: 8px;
       background: var(--jio-surface-hi);
       color: #fff;
       display: grid;
@@ -462,7 +477,7 @@
 
     .ch-info { min-width: 0; flex: 1; }
     .ch-name { font-size: 13.5px; font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .ch-epg-line { font-size: 11.5px; color: #dbe6ff; margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .ch-epg-line { font-size: 11.5px; color: #b8e9ff; margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .ch-meta { margin-top: 2px; display: flex; align-items: center; gap: 6px; font-size: 11px; color: var(--jio-text-2); }
 
     .fav-btn {
@@ -473,7 +488,7 @@
       font-size: 16px;
       padding: 4px;
     }
-    .fav-btn.is-fav { color: var(--jio-red); }
+    .fav-btn.is-fav { color: var(--jio-gold); }
 
     /* Modal */
     .modal-backdrop {
@@ -524,7 +539,7 @@
       left: 50%;
       transform: translateX(-50%) translateY(16px);
       background: var(--jio-surface-hi);
-      border: 1px solid rgba(229, 9, 20, 0.5);
+      border: 1px solid rgba(0, 194, 255, 0.5);
       color: var(--jio-text);
       padding: 10px 18px;
       border-radius: 999px;
@@ -541,12 +556,12 @@
 <body>
   <header class="jio-topbar">
     <div class="jio-brand">
-      <div class="jio-circle">TV</div>
-      <div class="jio-title">Plus<span>TV</span></div>
+      <div class="jio-circle">▶</div>
+      <div class="jio-title">Plus<span>TV</span> <em class="iptv-tag">IPTV</em></div>
     </div>
 
     <div class="jio-search-box">
-      <input id="searchInput" type="search" placeholder="Search live channels, EPG shows, sports, news…" autocomplete="off" />
+      <input id="searchInput" type="search" placeholder="Search IPTV channels, EPG shows, sports, news…" autocomplete="off" />
     </div>
 
     <div class="top-actions">
@@ -563,8 +578,8 @@
           <video id="videoPlayer" controls autoplay playsinline></video>
           <div id="stageOverlay" class="stage-overlay">
             <div id="overlaySpinner" class="spinner" style="display:none;"></div>
-            <div id="overlayTitle" class="overlay-title">Select a Live TV Channel</div>
-            <div id="overlaySub" class="overlay-sub">Click any channel on the right to watch live and view its full JioTV EPG program schedule below.</div>
+            <div id="overlayTitle" class="overlay-title">Select an IPTV Channel</div>
+            <div id="overlaySub" class="overlay-sub">Click any channel on the right to watch live and browse its 3-day EPG schedule below.</div>
             <div id="drmHelpBox" class="drm-help-box" style="display:none;"></div>
             <div id="overlayActions" style="display:none; gap:8px; margin-top:4px;">
               <button class="btn primary" id="retryBtn">Retry Stream</button>
@@ -577,7 +592,7 @@
           <div class="now-playing">
             <img id="npLogo" class="np-logo" src="" alt="" referrerpolicy="no-referrer" style="display:none;" />
             <div style="min-width:0;">
-              <div id="npTitle" class="np-title">PlusTV Live TV &amp; EPG</div>
+              <div id="npTitle" class="np-title">PlusTV Pro IPTV &amp; Live EPG</div>
               <div class="np-sub">
                 <span id="npLiveBadge" class="badge live" style="display:none;">LIVE</span>
                 <span id="npFormatBadge" class="badge src" style="display:none;">HLS</span>

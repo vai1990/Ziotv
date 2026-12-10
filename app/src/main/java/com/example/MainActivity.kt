@@ -579,7 +579,7 @@ private fun PortalWebViewScreen(
                 .testTag("portal_webview"),
             factory = { context ->
                 WebView(context).apply {
-                    setBackgroundColor(AndroidColor.parseColor("#0C0F1A"))
+                    setBackgroundColor(AndroidColor.parseColor("#070B14"))
                     overScrollMode = WebView.OVER_SCROLL_NEVER
                     isFocusable = true
                     isFocusableInTouchMode = true
