@@ -53,6 +53,7 @@ import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import com.example.player.AspectMode
 import com.example.player.AudioTrackOption
+import com.example.player.FireTvCompatDrm
 import com.example.player.PlayerOverlayScreen
 import com.example.player.PlayerUiState
 import com.example.player.SurfaceMode
@@ -98,6 +99,8 @@ class NativePlayerActivity : ComponentActivity() {
     private var currentResolvedConfig: ResolvedStreamConfig? = null
     private var midStreamRetryAttempted: Boolean = false
     private var surfaceFallbackAttempted: Boolean = false
+    private var forceNonSecureL3Mode: Boolean = FireTvCompatDrm.shouldForceNonSecureL3ByDefault()
+    private var l3FallbackRetryAttempted: Boolean = false
     private var lastLoadErrorDetail: String? = null
 
     private val uiState = MutableStateFlow(PlayerUiState())
@@ -391,10 +394,15 @@ class NativePlayerActivity : ComponentActivity() {
             .setUserAgent(null)
         val defaultMediaSourceFactory = DefaultMediaSourceFactory(dataSourceFactory)
 
-        // Enable decoder fallback so Fire TV Stick 2nd Gen (MediaTek MT8127 / API 22)
-        // falls back cleanly if a live channel profile is rejected by the primary decoder.
+        // Enable decoder fallback and, on Fire OS 5 / L3 mode, block `.secure` video decoders
+        // (`OMX.MTK.VIDEO.DECODER.AVC.secure`) that fail with UREE_OpenFd Permission denied.
         val renderersFactory = DefaultRenderersFactory(this)
             .setEnableDecoderFallback(true)
+            .apply {
+                if (forceNonSecureL3Mode) {
+                    setMediaCodecSelector(FireTvCompatDrm.createNonSecureMediaCodecSelector())
+                }
+            }
 
         val trackSelector = DefaultTrackSelector(this).apply {
             val paramsBuilder = buildUponParameters()
@@ -438,6 +446,30 @@ class NativePlayerActivity : ComponentActivity() {
             }
     }
 
+    private fun recreatePlayerForNonSecureL3Fallback() {
+        forceNonSecureL3Mode = true
+        l3FallbackRetryAttempted = true
+        playerView?.player = null
+        exoPlayer?.removeAnalyticsListener(analyticsListener)
+        exoPlayer?.removeListener(playerListener)
+        exoPlayer?.release()
+        exoPlayer = null
+        createPlayer()
+        mountPlayerView(SurfaceMode.SURFACE)
+        val config = currentResolvedConfig
+        if (config != null) {
+            uiState.update {
+                it.copy(
+                    isBuffering = true,
+                    firstFrameRendered = false,
+                    errorMessage = null,
+                    statusText = "Switching to L3 non-secure decoder…",
+                )
+            }
+            initOrRefreshPlayback(config)
+        }
+    }
+
     private val analyticsListener = object : AnalyticsListener {
         override fun onDrmSessionManagerError(
             eventTime: AnalyticsListener.EventTime,
@@ -458,6 +490,10 @@ class NativePlayerActivity : ComponentActivity() {
             eventTime: AnalyticsListener.EventTime,
             videoCodecError: Exception,
         ) {
+            if (!l3FallbackRetryAttempted && FireTvCompatDrm.isSecureDecoderCryptoError(videoCodecError)) {
+                recreatePlayerForNonSecureL3Fallback()
+                return
+            }
             val detail = videoCodecError.localizedMessage ?: videoCodecError.javaClass.simpleName
             uiState.update {
                 it.copy(
@@ -560,6 +596,13 @@ class NativePlayerActivity : ComponentActivity() {
             val httpError = findHttpResponseCodeException(error)
             val responseCode = httpError?.responseCode
 
+            // If a secure hardware decoder fails with MediaCodec$CryptoException / UREE_OpenFd,
+            // rebuild ExoPlayer in L3 non-secure SurfaceView mode and retry once automatically.
+            if (!l3FallbackRetryAttempted && FireTvCompatDrm.isSecureDecoderCryptoError(error)) {
+                recreatePlayerForNonSecureL3Fallback()
+                return
+            }
+
             // If a previously working live stream expired mid-playback with 403/401, refresh token once
             if ((responseCode == 403 || responseCode == 401) && !midStreamRetryAttempted) {
                 midStreamRetryAttempted = true
@@ -611,9 +654,9 @@ class NativePlayerActivity : ComponentActivity() {
                 (0 until g.length).any { g.isTrackSupported(it) }
             }
 
-            // If video IS selected & supported but no frame appeared on current surface,
-            // auto-switch SurfaceView <-> TextureView once before showing a diagnostic error.
-            if (hasSelectedVideo && !surfaceFallbackAttempted) {
+            // Only try TextureView fallback for non-DRM streams; DRM video requires SurfaceView.
+            val isDrmActive = state.drmBadge.isNotBlank()
+            if (hasSelectedVideo && !isDrmActive && !surfaceFallbackAttempted) {
                 surfaceFallbackAttempted = true
                 val fallbackMode = if (state.surfaceMode == SurfaceMode.SURFACE) {
                     SurfaceMode.TEXTURE
@@ -638,7 +681,7 @@ class NativePlayerActivity : ComponentActivity() {
                     "Video codec/DRM not supported by this Fire TV ($mime $res). ClearKey=${FrameworkMediaDrm.isCryptoSchemeSupported(C.CLEARKEY_UUID)}."
                 }
                 else ->
-                    "Audio/stream connected but video frame failed to render on both SurfaceView and TextureView." +
+                    "Audio/stream connected but video frame failed to render on SurfaceView." +
                         (lastLoadErrorDetail?.let { " ($it)" } ?: "")
             }
 
@@ -797,6 +840,11 @@ class NativePlayerActivity : ComponentActivity() {
         val isDash = config.mimeType == MimeTypes.APPLICATION_MPD
         val needsClearKey = isDash && (config.licenseUrl.isNotBlank() || !config.clearKeyPayloadJson.isNullOrBlank())
 
+        // Always enforce SurfaceView for DRM streams (TextureView cannot render DRM surfaces).
+        if (needsClearKey && uiState.value.surfaceMode != SurfaceMode.SURFACE) {
+            mountPlayerView(SurfaceMode.SURFACE)
+        }
+
         val drmSessionManager: DefaultDrmSessionManager? = if (needsClearKey) {
             // Use FrameworkMediaDrm.isCryptoSchemeSupported(C.CLEARKEY_UUID), which automatically
             // maps C.CLEARKEY_UUID -> C.COMMON_PSSH_UUID on API < 27 (Android 5.1.1 / Fire OS 5).
@@ -815,18 +863,24 @@ class NativePlayerActivity : ComponentActivity() {
                 return
             }
             try {
-                // CRITICAL FOR ANDROID 5.1.1 / FIRE OS 5 (API 22):
-                // 1. ALWAYS pass C.CLEARKEY_UUID (never C.COMMON_PSSH_UUID) so Media3 runs BOTH
-                //    FrameworkMediaDrm.adjustUuid() AND ClearKeyUtil.adjustResponseData() (base64url -> base64).
-                // 2. ALWAYS enable multiSession=true because JioTV DASH manifests use separate KIDs
-                //    for video and audio tracks (disabling multiSession causes black video!).
+                // CRITICAL FOR ANDROID 5.1.1 / FIRE OS 5 (MT8127 / API 22):
+                // 1. ALWAYS pass C.CLEARKEY_UUID so Media3 runs adjustUuid() & ClearKeyUtil base64 fix.
+                // 2. Use FireTvCompatDrm.createCompatExoMediaDrmProvider(forceNonSecureL3Mode) so:
+                //    - Widevine sets securityLevel = "L3"
+                //    - ClearKey & L3 report requiresSecureDecoder = false + forceAllowInsecureDecoderComponents = true
+                //    preventing OMX.MTK.VIDEO.DECODER.AVC.secure UREE_OpenFd Permission denied crashes!
+                // 3. ALWAYS enable multiSession=true because JioTV DASH manifests use separate KIDs
+                //    for video and audio tracks.
                 val callback = if (config.licenseUrl.isNotBlank()) {
                     HttpMediaDrmCallback(config.licenseUrl, okHttpDataSourceFactory)
                 } else {
                     LocalMediaDrmCallback(config.clearKeyPayloadJson!!.toByteArray(StandardCharsets.UTF_8))
                 }
                 DefaultDrmSessionManager.Builder()
-                    .setUuidAndExoMediaDrmProvider(C.CLEARKEY_UUID, FrameworkMediaDrm.DEFAULT_PROVIDER)
+                    .setUuidAndExoMediaDrmProvider(
+                        C.CLEARKEY_UUID,
+                        FireTvCompatDrm.createCompatExoMediaDrmProvider(forceNonSecureL3 = forceNonSecureL3Mode),
+                    )
                     .setMultiSession(true)
                     .setPlayClearSamplesWithoutKeys(true)
                     .build(callback)

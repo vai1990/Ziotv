@@ -1,9 +1,9 @@
 {
-  "versionCode": 13,
-  "versionName": "2.2",
+  "versionCode": 14,
+  "versionName": "2.3",
   "apkUrl": "https://github.com/vai1990/Ziotv/releases/latest/download/app-debug.apk",
   "releaseUrl": "https://github.com/vai1990/Ziotv/releases/latest",
-  "sha256": "88c1bb227ff68c43d94230a864fb1f5f005e3a79cbfad85b9716b47181a0ac3a",
-  "sizeBytes": 22108987,
-  "notes": "Fixed black screen during channel playback on Fire TV Stick 2nd Gen (Fire OS 5.2.9.5 / Android 5.1.1): moved PlayerView (SurfaceView) into a native FrameLayout outside Compose with transparent HUD and automatic/manual TextureView fallback, fixed API 22 ClearKey DRM multi-session & Base64 handling, preferred MT8127-safe H.264 720p30 profiles, expanded Fire OS 5 root CAs to 26 official roots, and added real-time DRM/codec/frame diagnostics."
+  "sha256": "55b89dd1a6e800f98979011e094319b4ab8e5e55d31a1ac8f05a612177435e46",
+  "sizeBytes": 22114567,
+  "notes": "Fixed Fire TV Stick 2nd Gen (Fire OS 5 / MT8127) UREE_OpenFd / MediaCodec$CryptoException video crash: enforced SurfaceView for DRM streams outside Compose, forced Widevine securityLevel=L3 and non-secure ClearKey/L3 decoding (requiresSecureDecoder=false, forceAllowInsecureDecoderComponents=true), and filtered .secure video decoders (OMX.MTK.VIDEO.DECODER.AVC.secure) so non-secure OMX.MTK.VIDEO.DECODER.AVC plays video smoothly."
 }
