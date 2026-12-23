@@ -1,5 +1,8 @@
 package com.example.iptv
 
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
@@ -13,6 +16,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -26,6 +30,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Star
@@ -45,16 +50,14 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -65,83 +68,71 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import coil.compose.AsyncImage
-import coil.request.ImageRequest
 import com.example.R
-import com.example.stream.Channel
 import com.example.stream.EpgNowNext
 import com.example.stream.EpgProgram
-import com.example.ui.theme.AmberSignal
-import com.example.ui.theme.BroadcastCyan
-import com.example.ui.theme.ElectricCrimson
 import com.example.ui.theme.JetBrainsMonoFontFamily
-import com.example.ui.theme.ObsidianBg
-import com.example.ui.theme.ObsidianOutline
-import com.example.ui.theme.ObsidianSurface
-import com.example.ui.theme.ObsidianSurfaceBright
-import com.example.ui.theme.ObsidianSurfaceHigh
-import com.example.ui.theme.TextMuted
-import com.example.ui.theme.TextPrimary
-import com.example.ui.theme.TextSecondary
+import com.example.ui.theme.VistaarAccent
+import com.example.ui.theme.VistaarAccentDark
+import com.example.ui.theme.VistaarBg
+import com.example.ui.theme.VistaarDim
+import com.example.ui.theme.VistaarFill
+import com.example.ui.theme.VistaarHair
+import com.example.ui.theme.VistaarInk
+import com.example.ui.theme.VistaarInk2
+import com.example.ui.theme.VistaarLive
+import com.example.ui.theme.VistaarMuted
+import com.example.ui.theme.VistaarSel
+import com.example.ui.theme.VistaarStar
+import com.example.ui.theme.VistaarSurface
+import com.example.ui.theme.VistaarSurface2
+import com.example.ui.theme.VistaarText
 import com.example.update.AppUpdateInfo
 import java.util.Locale
-
-private val IptvLiveRed = Color(0xFFFF3B4E)
-private val IptvGoldStar = Color(0xFFF5B938)
-private val IptvRowBg = Color(0xFF131C2E)
-private val IptvRowFocused = Color(0xFF1D2E4F)
 
 @Composable
 fun IptvChannelLogo(
     logoUrl: String,
     channelName: String,
-    size: Dp = 44.dp,
-    cornerRadius: Dp = 9.dp,
+    size: Dp,
+    modifier: Modifier = Modifier,
+    cornerRadius: Dp = 10.dp,
+    onLight: Boolean = false,
 ) {
-    val monogram = remember(channelName) {
-        val words = channelName.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }
-        when {
-            words.size >= 2 -> "${words[0].first()}${words[1].first()}".uppercase(Locale.US)
-            channelName.length >= 2 -> channelName.take(2).uppercase(Locale.US)
-            else -> "TV"
-        }
+    val initials = remember(channelName) {
+        channelName.trim()
+            .split(Regex("\\s+"))
+            .filter { it.isNotEmpty() }
+            .take(2)
+            .joinToString("") { it.first().uppercaseChar().toString() }
+            .ifBlank { "TV" }
     }
-    var loadFailed by remember(logoUrl) { mutableStateOf(false) }
+    val boxBg = if (onLight) VistaarInk.copy(alpha = 0.08f) else Color.White.copy(alpha = 0.08f)
+    val boxBorder = if (onLight) VistaarInk.copy(alpha = 0.12f) else VistaarHair
 
-    if (logoUrl.isNotBlank() && !loadFailed) {
-        Box(
-            modifier = Modifier
-                .size(size)
-                .clip(RoundedCornerShape(cornerRadius))
-                .background(Color.White)
-                .padding(4.dp),
-            contentAlignment = Alignment.Center,
-        ) {
+    Box(
+        modifier = modifier
+            .size(size)
+            .clip(RoundedCornerShape(cornerRadius))
+            .background(boxBg)
+            .border(1.dp, boxBorder, RoundedCornerShape(cornerRadius)),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = initials,
+            color = if (onLight) VistaarAccentDark else VistaarAccent,
+            fontSize = (size.value * 0.31f).sp,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+        )
+        if (logoUrl.isNotBlank()) {
             AsyncImage(
-                model = ImageRequest.Builder(LocalContext.current)
-                    .data(logoUrl)
-                    .crossfade(false)
-                    .build(),
+                model = logoUrl,
                 contentDescription = channelName,
                 contentScale = ContentScale.Fit,
-                onError = { loadFailed = true },
-                modifier = Modifier.fillMaxSize(),
-            )
-        }
-    } else {
-        Box(
-            modifier = Modifier
-                .size(size)
-                .clip(RoundedCornerShape(cornerRadius))
-                .background(ObsidianSurfaceBright)
-                .border(1.dp, ObsidianOutline, RoundedCornerShape(cornerRadius)),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(
-                text = monogram,
-                color = ElectricCrimson,
-                fontSize = 13.sp,
-                fontWeight = FontWeight.ExtraBold,
-                maxLines = 1,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(3.dp),
             )
         }
     }
@@ -149,155 +140,149 @@ fun IptvChannelLogo(
 
 @Composable
 fun IptvGroupSidebar(
-    state: IptvUiState,
-    onSelectAll: () -> Unit,
-    onSelectFavorites: () -> Unit,
-    onSelectRecents: () -> Unit,
+    liveByGenre: Boolean,
+    groups: List<GroupCount>,
+    languages: List<GroupCount>,
+    totalCount: Int,
+    favCount: Int,
+    selectedCategory: String,
+    selectedLanguage: String,
+    activeTab: IptvTab,
+    onToggleMode: (Boolean) -> Unit,
     onSelectCategory: (String) -> Unit,
+    onSelectLanguage: (String) -> Unit,
+    onSelectFavorites: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    LazyColumn(
+    Column(
         modifier = modifier
             .fillMaxHeight()
-            .background(ObsidianSurface)
-            .padding(horizontal = 8.dp, vertical = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(3.dp),
+            .padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 12.dp),
     ) {
-        item(key = "hdr_playlist") {
-            Text(
-                text = "IPTV PLAYLIST",
-                color = TextMuted,
-                fontSize = 10.sp,
-                fontWeight = FontWeight.ExtraBold,
-                letterSpacing = 0.9.sp,
-                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-            )
-        }
+        VistaarSegmentedToggle(
+            leftLabel = "Genre",
+            rightLabel = "Language",
+            leftSelected = liveByGenre,
+            onSelectLeft = { onToggleMode(true) },
+            onSelectRight = { onToggleMode(false) },
+        )
+        Spacer(modifier = Modifier.height(10.dp))
 
-        item(key = "grp_all") {
-            val active = (state.activeTab == IptvTab.CHANNELS || state.activeTab == IptvTab.TV_GUIDE) &&
-                state.selectedCategory == "All"
-            IptvGroupRow(
-                label = "All Channels",
-                count = state.allChannels.size,
-                isActive = active,
-                onClick = onSelectAll,
-                testTag = "group_all",
-            )
-        }
-
-        item(key = "grp_fav") {
-            IptvGroupRow(
-                label = "★ Favorites",
-                count = state.favoriteKeys.size,
-                isActive = state.activeTab == IptvTab.FAVORITES,
-                onClick = onSelectFavorites,
-                testTag = "group_favorites",
-            )
-        }
-
-        item(key = "grp_recents") {
-            IptvGroupRow(
-                label = "◷ Recently Watched",
-                count = state.recentKeys.size,
-                isActive = state.activeTab == IptvTab.RECENTS,
-                onClick = onSelectRecents,
-                testTag = "group_recents",
-            )
-        }
-
-        item(key = "grp_divider") {
-            HorizontalDivider(
-                color = ObsidianOutline.copy(alpha = 0.45f),
-                modifier = Modifier.padding(vertical = 7.dp, horizontal = 4.dp),
-            )
-            Text(
-                text = "GROUPS (${state.groups.size})",
-                color = TextMuted,
-                fontSize = 10.sp,
-                fontWeight = FontWeight.ExtraBold,
-                letterSpacing = 0.9.sp,
-                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-            )
-        }
-
-        items(state.groups, key = { "cat_${it.name}" }) { grp ->
-            val active = (state.activeTab == IptvTab.CHANNELS || state.activeTab == IptvTab.TV_GUIDE) &&
-                state.selectedCategory == grp.name
-            IptvGroupRow(
-                label = grp.name,
-                count = grp.count,
-                isActive = active,
-                onClick = { onSelectCategory(grp.name) },
-                testTag = "group_${grp.name.lowercase(Locale.US)}",
-            )
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(vertical = 2.dp),
+            verticalArrangement = Arrangement.spacedBy(3.dp),
+        ) {
+            if (liveByGenre) {
+                item(key = "grp_all") {
+                    VistaarCategoryRow(
+                        label = "All Channels",
+                        count = totalCount,
+                        isActive = activeTab == IptvTab.CHANNELS && selectedCategory == "All",
+                        onClick = { onSelectCategory("All") },
+                    )
+                }
+                item(key = "grp_fav") {
+                    VistaarCategoryRow(
+                        label = "Favourites",
+                        count = favCount,
+                        isActive = activeTab == IptvTab.FAVORITES,
+                        onClick = onSelectFavorites,
+                    )
+                }
+                items(groups, key = { "grp_${it.name}" }) { group ->
+                    VistaarCategoryRow(
+                        label = group.name,
+                        count = group.count,
+                        isActive = activeTab == IptvTab.CHANNELS && selectedCategory == group.name,
+                        onClick = { onSelectCategory(group.name) },
+                    )
+                }
+            } else {
+                item(key = "lang_all") {
+                    VistaarCategoryRow(
+                        label = "All Languages",
+                        count = totalCount,
+                        isActive = selectedLanguage == "All",
+                        onClick = { onSelectLanguage("All") },
+                    )
+                }
+                items(languages, key = { "lang_${it.name}" }) { lang ->
+                    VistaarCategoryRow(
+                        label = lang.name,
+                        count = lang.count,
+                        isActive = selectedLanguage == lang.name,
+                        onClick = { onSelectLanguage(lang.name) },
+                    )
+                }
+            }
         }
     }
 }
 
 @Composable
-private fun IptvGroupRow(
+private fun VistaarCategoryRow(
     label: String,
     count: Int,
     isActive: Boolean,
     onClick: () -> Unit,
-    testTag: String,
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val isFocused by interactionSource.collectIsFocusedAsState()
-    val shape = RoundedCornerShape(8.dp)
-    val bgBrush = when {
-        isFocused -> Brush.horizontalGradient(listOf(BroadcastCyan.copy(alpha = 0.55f), ElectricCrimson.copy(alpha = 0.28f)))
-        isActive -> Brush.horizontalGradient(listOf(BroadcastCyan.copy(alpha = 0.38f), ElectricCrimson.copy(alpha = 0.14f)))
-        else -> Brush.horizontalGradient(listOf(Color.Transparent, Color.Transparent))
-    }
-    val borderColor = when {
-        isFocused -> ElectricCrimson
-        isActive -> ElectricCrimson.copy(alpha = 0.55f)
+    val scale by animateFloatAsState(
+        targetValue = if (isFocused) 1.02f else 1f,
+        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        label = "cat_scale",
+    )
+
+    val bgColor = when {
+        isFocused -> VistaarText
+        isActive -> VistaarSel
         else -> Color.Transparent
+    }
+    val fgColor = when {
+        isFocused -> VistaarInk
+        isActive -> VistaarText
+        else -> VistaarMuted
+    }
+    val countColor = when {
+        isFocused -> VistaarInk2
+        isActive -> VistaarAccent
+        else -> VistaarDim
     }
 
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .testTag(testTag)
-            .clip(shape)
-            .background(bgBrush, shape)
-            .border(if (isFocused) 2.dp else 1.dp, borderColor, shape)
+            .scale(scale)
+            .clip(RoundedCornerShape(12.dp))
+            .background(bgColor, RoundedCornerShape(12.dp))
             .clickable(
                 interactionSource = interactionSource,
                 indication = LocalIndication.current,
                 onClick = onClick,
             )
-            .padding(horizontal = 10.dp, vertical = 9.dp),
+            .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
         Text(
             text = label,
-            color = if (isActive || isFocused) TextPrimary else TextSecondary,
-            fontSize = 12.5.sp,
-            fontWeight = if (isActive || isFocused) FontWeight.ExtraBold else FontWeight.SemiBold,
+            color = fgColor,
+            fontSize = 13.sp,
+            fontWeight = if (isActive || isFocused) FontWeight.SemiBold else FontWeight.Medium,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier
-                .weight(1f)
-                .padding(end = 6.dp),
+            modifier = Modifier.weight(1f),
         )
-        Box(
-            modifier = Modifier
-                .clip(RoundedCornerShape(50))
-                .background(if (isActive || isFocused) ElectricCrimson else ObsidianSurfaceBright)
-                .padding(horizontal = 7.dp, vertical = 2.dp),
-        ) {
-            Text(
-                text = count.toString(),
-                color = if (isActive || isFocused) Color(0xFF041422) else TextSecondary,
-                fontSize = 10.sp,
-                fontWeight = FontWeight.ExtraBold,
-                fontFamily = JetBrainsMonoFontFamily,
-            )
-        }
+        Spacer(modifier = Modifier.width(6.dp))
+        Text(
+            text = count.toString(),
+            color = countColor,
+            fontSize = 11.5.sp,
+            fontFamily = JetBrainsMonoFontFamily,
+            fontWeight = FontWeight.Medium,
+        )
     }
 }
 
@@ -309,179 +294,159 @@ fun IptvChannelRow(
     isSelected: Boolean,
     isWide: Boolean,
     onFocused: () -> Unit,
-    onPlay: () -> Unit,
-    onOpenEpg: () -> Unit,
+    onClick: () -> Unit,
     onToggleFavorite: () -> Unit,
+    onOpenEpg: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val ch = item.channel
     val interactionSource = remember { MutableInteractionSource() }
     val isFocused by interactionSource.collectIsFocusedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (isFocused) 1.015f else 1f,
+        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        label = "ch_row_scale",
+    )
+
     LaunchedEffect(isFocused) {
         if (isFocused) onFocused()
     }
-    val shape = RoundedCornerShape(10.dp)
-    val isHd = remember(ch.name) { ch.name.uppercase(Locale.US).contains("HD") }
-    val progress = remember(epg) {
-        if (epg != null) IptvViewModel.calcProgressFraction(epg.startEpochMs, epg.endEpochMs) else 0f
-    }
 
+    val shape = RoundedCornerShape(16.dp)
     val bgColor = when {
-        isFocused -> IptvRowFocused
-        isSelected && isWide -> ObsidianSurfaceBright
-        else -> IptvRowBg
+        isFocused -> VistaarText
+        isSelected && isWide -> VistaarSel
+        else -> Color.White.copy(alpha = 0.03f)
     }
-    val borderColor = when {
-        isFocused -> ElectricCrimson
-        isSelected && isWide -> ElectricCrimson.copy(alpha = 0.6f)
-        else -> ObsidianOutline.copy(alpha = 0.4f)
-    }
+    val primaryInk = if (isFocused) VistaarInk else VistaarText
+    val secondaryInk = if (isFocused) VistaarInk2 else VistaarMuted
+    val accentInk = if (isFocused) VistaarAccentDark else VistaarAccent
+    val dimInk = if (isFocused) VistaarInk2.copy(alpha = 0.78f) else VistaarDim
 
     Row(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
-            .testTag("channel_row_${item.number}")
+            .scale(scale)
             .clip(shape)
             .background(bgColor, shape)
-            .border(if (isFocused) 2.dp else 1.dp, borderColor, shape)
+            .border(
+                width = if (isFocused) 0.dp else 1.dp,
+                color = if (isSelected && isWide) Color.White.copy(alpha = 0.16f) else VistaarHair,
+                shape = shape,
+            )
             .clickable(
                 interactionSource = interactionSource,
                 indication = LocalIndication.current,
-                onClick = onPlay,
+                onClick = onClick,
             )
-            .padding(horizontal = 10.dp, vertical = 8.dp),
+            .padding(horizontal = 12.dp, vertical = 10.dp)
+            .testTag("channel_row_${item.number}"),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        // Channel Number (001, 002...)
         Text(
             text = IptvViewModel.padChannelNumber(item.number),
-            color = if (isFocused || (isSelected && isWide)) ElectricCrimson else TextMuted,
+            color = if (isFocused || (isSelected && isWide)) accentInk else dimInk,
             fontSize = 11.5.sp,
-            fontWeight = FontWeight.ExtraBold,
             fontFamily = JetBrainsMonoFontFamily,
+            fontWeight = FontWeight.SemiBold,
             modifier = Modifier.width(34.dp),
         )
-
-        IptvChannelLogo(logoUrl = ch.logo, channelName = ch.name, size = 42.dp)
-
-        Spacer(modifier = Modifier.width(10.dp))
-
+        IptvChannelLogo(
+            logoUrl = ch.logo,
+            channelName = ch.name,
+            size = if (isWide) 42.dp else 44.dp,
+            cornerRadius = 10.dp,
+            onLight = isFocused,
+        )
+        Spacer(modifier = Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     text = ch.name,
-                    color = TextPrimary,
-                    fontSize = 13.5.sp,
-                    fontWeight = FontWeight.ExtraBold,
+                    color = primaryInk,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f, fill = false),
                 )
-                if (isHd) {
-                    Spacer(modifier = Modifier.width(5.dp))
-                    SmallPillTag(
-                        text = "HD",
-                        bg = BroadcastCyan.copy(alpha = 0.35f),
-                        border = BroadcastCyan.copy(alpha = 0.65f),
-                        fg = Color(0xFF93C5FD),
-                    )
-                }
-                Spacer(modifier = Modifier.width(5.dp))
-                SmallPillTag(
-                    text = "LIVE",
-                    bg = IptvLiveRed.copy(alpha = 0.22f),
-                    border = IptvLiveRed.copy(alpha = 0.6f),
-                    fg = Color(0xFFFF7A87),
-                )
-            }
-
-            Spacer(modifier = Modifier.height(2.dp))
-
-            val showText = epg?.title?.takeIf { it.isNotBlank() }
-                ?: buildString {
-                    append(ch.cat.ifBlank { "Live TV" })
-                    val lang = IptvViewModel.formatLangLabel(ch.language)
-                    if (lang.isNotEmpty()) append(" • $lang")
-                }
-            Text(
-                text = showText,
-                color = Color(0xFFCBD5E1),
-                fontSize = 11.5.sp,
-                fontWeight = FontWeight.Medium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-
-            Spacer(modifier = Modifier.height(4.dp))
-
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                val slotText = if (epg != null && epg.startLabel.isNotBlank()) {
-                    "${epg.startLabel} – ${epg.endLabel}"
-                } else {
-                    "Live Broadcast"
-                }
-                Text(
-                    text = slotText,
-                    color = TextSecondary,
-                    fontSize = 10.sp,
-                    maxLines = 1,
-                )
-                if (progress > 0f) {
+                if (IptvViewModel.isHdChannel(ch)) {
+                    Spacer(modifier = Modifier.width(6.dp))
                     Box(
                         modifier = Modifier
-                            .weight(1f)
-                            .height(3.dp)
-                            .clip(RoundedCornerShape(99.dp))
-                            .background(ObsidianOutline.copy(alpha = 0.45f)),
+                            .clip(RoundedCornerShape(4.dp))
+                            .background(if (isFocused) VistaarInk.copy(alpha = 0.12f) else Color.White.copy(alpha = 0.12f))
+                            .padding(horizontal = 5.dp, vertical = 1.dp),
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth(progress)
-                                .fillMaxHeight()
-                                .background(ElectricCrimson),
+                        Text(
+                            text = "HD",
+                            color = primaryInk,
+                            fontSize = 8.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 0.5.sp,
                         )
                     }
                 }
             }
-        }
-
-        if (!isWide) {
-            Spacer(modifier = Modifier.width(6.dp))
-            Box(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(6.dp))
-                    .background(ElectricCrimson.copy(alpha = 0.16f))
-                    .border(1.dp, ElectricCrimson.copy(alpha = 0.4f), RoundedCornerShape(6.dp))
-                    .clickable(onClick = onOpenEpg)
-                    .padding(horizontal = 8.dp, vertical = 5.dp),
-            ) {
-                Text(
-                    text = "EPG",
-                    color = ElectricCrimson,
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.ExtraBold,
-                )
+            Spacer(modifier = Modifier.height(2.dp))
+            Text(
+                text = epg?.title?.ifBlank { ch.cat.ifBlank { "Live broadcast" } }
+                    ?: ch.cat.ifBlank { "Live broadcast" },
+                color = secondaryInk,
+                fontSize = 12.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (epg != null && epg.startEpochMs > 0L && epg.endEpochMs > epg.startEpochMs) {
+                Spacer(modifier = Modifier.height(5.dp))
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    VistaarProgressBar(
+                        progress = IptvViewModel.calcProgressFraction(epg.startEpochMs, epg.endEpochMs),
+                        onLight = isFocused,
+                        height = 2.5.dp,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Text(
+                        text = EpgProgram.formatClockTime(epg.endEpochMs),
+                        color = dimInk,
+                        fontSize = 10.sp,
+                        fontFamily = JetBrainsMonoFontFamily,
+                        maxLines = 1,
+                    )
+                }
             }
+        }
+        Spacer(modifier = Modifier.width(8.dp))
+        if (!isWide) {
             IconButton(
-                onClick = onToggleFavorite,
-                modifier = Modifier.size(34.dp),
+                onClick = onOpenEpg,
+                modifier = Modifier.size(40.dp),
             ) {
                 Icon(
-                    imageVector = if (isFavorite) Icons.Rounded.Star else Icons.Rounded.StarBorder,
-                    contentDescription = "Favorite",
-                    tint = if (isFavorite) IptvGoldStar else TextMuted,
-                    modifier = Modifier.size(20.dp),
+                    imageVector = Icons.Rounded.CalendarMonth,
+                    contentDescription = "Schedule",
+                    tint = if (isFocused) VistaarInk2 else VistaarMuted,
+                    modifier = Modifier.size(18.dp),
                 )
             }
-        } else if (isFavorite) {
-            Spacer(modifier = Modifier.width(6.dp))
+        }
+        IconButton(
+            onClick = onToggleFavorite,
+            modifier = Modifier.size(38.dp),
+        ) {
             Icon(
-                imageVector = Icons.Rounded.Star,
-                contentDescription = "Favorite",
-                tint = IptvGoldStar,
-                modifier = Modifier.size(16.dp),
+                imageVector = if (isFavorite) Icons.Rounded.Star else Icons.Rounded.StarBorder,
+                contentDescription = if (isFavorite) "Remove favorite" else "Add favorite",
+                tint = when {
+                    isFavorite && isFocused -> VistaarAccentDark
+                    isFavorite -> VistaarStar
+                    isFocused -> VistaarInk2
+                    else -> VistaarDim
+                },
+                modifier = Modifier.size(18.dp),
             )
         }
     }
@@ -491,138 +456,124 @@ fun IptvChannelRow(
 fun IptvGuideRow(
     item: NumberedChannel,
     epg: EpgNowNext?,
-    onFocused: () -> Unit,
+    isFavorite: Boolean,
+    isWide: Boolean,
     onPlay: () -> Unit,
     onOpenEpg: () -> Unit,
+    onToggleFavorite: () -> Unit,
 ) {
     val ch = item.channel
     val interactionSource = remember { MutableInteractionSource() }
     val isFocused by interactionSource.collectIsFocusedAsState()
-    LaunchedEffect(isFocused) {
-        if (isFocused) onFocused()
-    }
-    val shape = RoundedCornerShape(10.dp)
-    val progress = remember(epg) {
-        if (epg != null) IptvViewModel.calcProgressFraction(epg.startEpochMs, epg.endEpochMs) else 0.35f
-    }
+    val scale by animateFloatAsState(
+        targetValue = if (isFocused) 1.012f else 1f,
+        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        label = "guide_row_scale",
+    )
+    val shape = RoundedCornerShape(16.dp)
+    val bgColor = if (isFocused) VistaarText else VistaarSurface.copy(alpha = 0.72f)
+    val primaryInk = if (isFocused) VistaarInk else VistaarText
+    val secondaryInk = if (isFocused) VistaarInk2 else VistaarMuted
+    val accentInk = if (isFocused) VistaarAccentDark else VistaarAccent
 
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .testTag("guide_row_${item.number}")
+            .scale(scale)
             .clip(shape)
-            .background(if (isFocused) IptvRowFocused else IptvRowBg, shape)
-            .border(if (isFocused) 2.dp else 1.dp, if (isFocused) ElectricCrimson else ObsidianOutline.copy(alpha = 0.4f), shape)
+            .background(bgColor, shape)
+            .border(1.dp, if (isFocused) Color.Transparent else VistaarHair, shape)
             .clickable(
                 interactionSource = interactionSource,
                 indication = LocalIndication.current,
                 onClick = onOpenEpg,
             )
-            .padding(9.dp),
+            .padding(horizontal = 14.dp, vertical = 12.dp)
+            .testTag("guide_row_${item.number}"),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Column(
-            modifier = Modifier
-                .width(78.dp)
-                .clickable(onClick = onPlay)
-                .padding(end = 8.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            IptvChannelLogo(logoUrl = ch.logo, channelName = ch.name, size = 40.dp)
-            Spacer(modifier = Modifier.height(4.dp))
-            Text(
-                text = ch.name,
-                color = TextPrimary,
-                fontSize = 10.sp,
-                fontWeight = FontWeight.Bold,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-
-        Box(
-            modifier = Modifier
-                .width(1.dp)
-                .height(62.dp)
-                .background(ObsidianOutline.copy(alpha = 0.45f)),
+        IptvChannelLogo(
+            logoUrl = ch.logo,
+            channelName = ch.name,
+            size = 44.dp,
+            cornerRadius = 11.dp,
+            onLight = isFocused,
         )
-
-        Spacer(modifier = Modifier.width(10.dp))
-
+        Spacer(modifier = Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    text = "● ON AIR",
-                    color = ElectricCrimson,
-                    fontSize = 9.5.sp,
-                    fontWeight = FontWeight.ExtraBold,
+                    text = ch.name,
+                    color = primaryInk,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false),
                 )
-                Text(
-                    text = if (epg != null && epg.startLabel.isNotBlank()) "${epg.startLabel} – ${epg.endLabel}" else ch.cat,
-                    color = TextSecondary,
-                    fontSize = 10.sp,
-                )
+                if (epg != null) {
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = "${EpgProgram.formatClockTime(epg.startEpochMs)} – ${EpgProgram.formatClockTime(epg.endEpochMs)}",
+                        color = accentInk,
+                        fontSize = 11.sp,
+                        fontFamily = JetBrainsMonoFontFamily,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                    )
+                }
             }
-            Spacer(modifier = Modifier.height(2.dp))
+            Spacer(modifier = Modifier.height(3.dp))
             Text(
-                text = epg?.title?.takeIf { it.isNotBlank() } ?: "Live IPTV Broadcast — Tap for Schedule",
-                color = TextPrimary,
+                text = epg?.title?.ifBlank { "Tap for 3-day schedule" } ?: "Tap for 3-day schedule",
+                color = if (epg != null) primaryInk.copy(alpha = 0.90f) else secondaryInk,
                 fontSize = 13.sp,
-                fontWeight = FontWeight.ExtraBold,
+                fontWeight = if (epg != null) FontWeight.Medium else FontWeight.Normal,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            Spacer(modifier = Modifier.height(5.dp))
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(3.dp)
-                    .clip(RoundedCornerShape(99.dp))
-                    .background(ObsidianOutline.copy(alpha = 0.45f)),
-            ) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth(progress)
-                        .fillMaxHeight()
-                        .background(ElectricCrimson),
+            if (epg != null && epg.startEpochMs > 0L && epg.endEpochMs > epg.startEpochMs) {
+                Spacer(modifier = Modifier.height(6.dp))
+                VistaarProgressBar(
+                    progress = IptvViewModel.calcProgressFraction(epg.startEpochMs, epg.endEpochMs),
+                    onLight = isFocused,
+                    height = 2.5.dp,
                 )
             }
-            Spacer(modifier = Modifier.height(6.dp))
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(6.dp))
-                    .background(ObsidianBg.copy(alpha = 0.7f))
-                    .padding(horizontal = 8.dp, vertical = 4.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                val nextLabel = if (epg != null && epg.nextTitle.isNotBlank()) {
-                    "Up Next${if (epg.nextStartLabel.isNotBlank()) " (${epg.nextStartLabel})" else ""}: ${epg.nextTitle}"
-                } else {
-                    "Open 3-day EPG schedule"
-                }
+            if (epg != null && epg.nextTitle.isNotBlank()) {
+                Spacer(modifier = Modifier.height(4.dp))
                 Text(
-                    text = nextLabel,
-                    color = TextSecondary,
-                    fontSize = 10.5.sp,
+                    text = "Up next · ${epg.nextTitle}",
+                    color = secondaryInk,
+                    fontSize = 11.5.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier
-                        .weight(1f)
-                        .padding(end = 6.dp),
-                )
-                Text(
-                    text = "Schedule ›",
-                    color = ElectricCrimson,
-                    fontSize = 10.5.sp,
-                    fontWeight = FontWeight.ExtraBold,
                 )
             }
+        }
+        Spacer(modifier = Modifier.width(12.dp))
+        if (isWide) {
+            VistaarPillButton(
+                text = "Watch",
+                icon = Icons.Rounded.PlayArrow,
+                isPrimary = !isFocused,
+                onClick = onPlay,
+                height = 36.dp,
+            )
+            Spacer(modifier = Modifier.width(6.dp))
+        }
+        IconButton(onClick = onToggleFavorite, modifier = Modifier.size(38.dp)) {
+            Icon(
+                imageVector = if (isFavorite) Icons.Rounded.Star else Icons.Rounded.StarBorder,
+                contentDescription = "Toggle favorite",
+                tint = when {
+                    isFavorite && isFocused -> VistaarAccentDark
+                    isFavorite -> VistaarStar
+                    isFocused -> VistaarInk2
+                    else -> VistaarDim
+                },
+                modifier = Modifier.size(18.dp),
+            )
         }
     }
 }
@@ -635,36 +586,54 @@ fun IptvInspectorPane(
     dayOffset: Int,
     programs: List<EpgProgram>,
     isLoading: Boolean,
-    onPlay: (Channel) -> Unit,
-    onToggleFavorite: (Channel) -> Unit,
+    onPlay: () -> Unit,
+    onToggleFavorite: () -> Unit,
+    onOpenFullSchedule: () -> Unit,
     onSelectDayOffset: (Int) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Column(
         modifier = modifier
             .fillMaxHeight()
-            .background(ObsidianSurface),
+            .padding(start = 16.dp, end = 22.dp, top = 8.dp, bottom = 14.dp),
     ) {
-        // Preview Header Card
+        if (item == null) {
+            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Text(
+                    text = "Select a channel to preview",
+                    color = VistaarMuted,
+                    fontSize = 14.sp,
+                )
+            }
+            return@Column
+        }
+
+        val ch = item.channel
+        val liveProgram = remember(programs, dayOffset) {
+            val now = System.currentTimeMillis()
+            programs.firstOrNull {
+                dayOffset == 0 && it.startEpochMs > 0L && now in it.startEpochMs until it.endEpochMs
+            } ?: programs.firstOrNull()
+        }
+
+        // Vistaar 24.dp rounded 16:9 preview card with ArtScene/poster + LIVE badge + logo
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(172.dp)
-                .background(
-                    Brush.linearGradient(
-                        listOf(Color(0xFF13223D), Color(0xFF080E1A))
-                    )
-                ),
+                .aspectRatio(16f / 9f)
+                .clip(RoundedCornerShape(22.dp))
+                .background(VistaarSurface)
+                .border(1.dp, VistaarHair, RoundedCornerShape(22.dp)),
         ) {
-            if (epg != null && epg.posterUrl.isNotBlank()) {
+            VistaarArtScene(
+                seed = "${ch.id}_${ch.name}_${ch.cat}",
+                modifier = Modifier.fillMaxSize(),
+            )
+            if (epg?.posterUrl?.isNotBlank() == true) {
                 AsyncImage(
-                    model = ImageRequest.Builder(LocalContext.current)
-                        .data(epg.posterUrl)
-                        .crossfade(false)
-                        .build(),
-                    contentDescription = null,
+                    model = epg.posterUrl,
+                    contentDescription = epg.title,
                     contentScale = ContentScale.Crop,
-                    alpha = 0.42f,
                     modifier = Modifier.fillMaxSize(),
                 )
             }
@@ -673,101 +642,180 @@ fun IptvInspectorPane(
                     .fillMaxSize()
                     .background(
                         Brush.verticalGradient(
-                            listOf(Color(0x33070B14), Color(0xF2070B14))
+                            colorStops = arrayOf(
+                                0.0f to Color.Black.copy(alpha = 0.14f),
+                                0.48f to Color.Transparent,
+                                1.0f to Color(0xE607080A),
+                            )
                         )
-                    ),
+                    )
             )
-            Column(
+            Row(
                 modifier = Modifier
-                    .fillMaxSize()
-                    .padding(12.dp),
-                verticalArrangement = Arrangement.Bottom,
+                    .fillMaxWidth()
+                    .padding(14.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                if (item != null) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        IptvChannelLogo(logoUrl = item.channel.logo, channelName = item.channel.name, size = 36.dp)
-                        Spacer(modifier = Modifier.width(9.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "${IptvViewModel.padChannelNumber(item.number)} • ${item.channel.name}",
-                                color = TextPrimary,
-                                fontSize = 14.5.sp,
-                                fontWeight = FontWeight.ExtraBold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            Text(
-                                text = item.channel.cat +
-                                    IptvViewModel.formatLangLabel(item.channel.language).let { if (it.isNotEmpty()) " • $it" else "" },
-                                color = TextSecondary,
-                                fontSize = 10.5.sp,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
+                VistaarLiveBadge()
+                Text(
+                    text = "CH ${IptvViewModel.padChannelNumber(item.number)}",
+                    color = VistaarText.copy(alpha = 0.9f),
+                    fontSize = 11.sp,
+                    fontFamily = JetBrainsMonoFontFamily,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(Color.Black.copy(alpha = 0.46f))
+                        .padding(horizontal = 9.dp, vertical = 3.dp),
+                )
+            }
+            Row(
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .fillMaxWidth()
+                    .padding(14.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IptvChannelLogo(
+                        logoUrl = ch.logo,
+                        channelName = ch.name,
+                        size = 42.dp,
+                        cornerRadius = 11.dp,
+                    )
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Column {
+                        Text(
+                            text = ch.name,
+                            color = VistaarText,
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            text = ch.cat.ifBlank { "Live TV" },
+                            color = VistaarText.copy(alpha = 0.78f),
+                            fontSize = 11.5.sp,
+                            maxLines = 1,
+                        )
                     }
-                    Spacer(modifier = Modifier.height(6.dp))
+                }
+                if (ch.language.isNotBlank()) {
                     Text(
-                        text = epg?.title?.takeIf { it.isNotBlank() } ?: "Live IPTV Broadcast",
-                        color = ElectricCrimson,
-                        fontSize = 12.5.sp,
+                        text = IptvViewModel.formatLangLabel(ch.language).uppercase(Locale.US),
+                        color = VistaarText.copy(alpha = 0.85f),
+                        fontSize = 10.sp,
                         fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Text(
-                        text = if (epg != null && epg.startLabel.isNotBlank()) {
-                            "${epg.startLabel} – ${epg.endLabel}" +
-                                if (epg.nextTitle.isNotBlank()) " • Next: ${epg.nextTitle}" else ""
-                        } else {
-                            "Press OK to watch live"
-                        },
-                        color = TextSecondary,
-                        fontSize = 10.5.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        IptvActionPillButton(
-                            text = "▶ Watch Live",
-                            isPrimary = true,
-                            onClick = { onPlay(item.channel) },
-                            modifier = Modifier.weight(1f),
-                            testTag = "inspector_watch_btn",
-                        )
-                        IptvActionPillButton(
-                            text = if (isFavorite) "★ Saved" else "☆ Save",
-                            isPrimary = false,
-                            textColor = if (isFavorite) IptvGoldStar else TextPrimary,
-                            onClick = { onToggleFavorite(item.channel) },
-                            testTag = "inspector_fav_btn",
-                        )
-                    }
-                } else {
-                    Text(
-                        text = "Select a Channel",
-                        color = TextPrimary,
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                    )
-                    Text(
-                        text = "Highlight any channel to view its 3-day EPG schedule.",
-                        color = TextSecondary,
-                        fontSize = 12.sp,
+                        letterSpacing = 0.6.sp,
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(Color.Black.copy(alpha = 0.45f))
+                            .padding(horizontal = 9.dp, vertical = 4.dp),
                     )
                 }
             }
         }
 
-        HorizontalDivider(color = ObsidianOutline.copy(alpha = 0.45f))
+        Spacer(modifier = Modifier.height(14.dp))
 
-        // Day Offset Tabs
+        // Show title & time progress
+        Text(
+            text = epg?.title?.ifBlank { liveProgram?.title ?: ch.name }
+                ?: liveProgram?.title
+                ?: ch.name,
+            color = VistaarText,
+            fontSize = 20.sp,
+            fontWeight = FontWeight.Bold,
+            letterSpacing = (-0.3).sp,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+
+        if (epg != null && epg.startEpochMs > 0L && epg.endEpochMs > epg.startEpochMs) {
+            Spacer(modifier = Modifier.height(8.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "${EpgProgram.formatClockTime(epg.startEpochMs)} – ${EpgProgram.formatClockTime(epg.endEpochMs)}",
+                    color = VistaarAccent,
+                    fontSize = 12.sp,
+                    fontFamily = JetBrainsMonoFontFamily,
+                    fontWeight = FontWeight.Medium,
+                )
+                if (epg.nextTitle.isNotBlank()) {
+                    Text(
+                        text = "Next: ${epg.nextTitle}",
+                        color = VistaarMuted,
+                        fontSize = 11.5.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(start = 10.dp),
+                    )
+                }
+            }
+            Spacer(modifier = Modifier.height(6.dp))
+            VistaarProgressBar(
+                progress = IptvViewModel.calcProgressFraction(epg.startEpochMs, epg.endEpochMs),
+                height = 3.5.dp,
+            )
+        }
+
+        val desc = liveProgram?.description?.takeIf { it.isNotBlank() }
+        if (desc != null) {
+            Spacer(modifier = Modifier.height(8.dp))
+            Text(
+                text = desc,
+                color = VistaarMuted,
+                fontSize = 12.5.sp,
+                lineHeight = 17.sp,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+
+        Spacer(modifier = Modifier.height(14.dp))
+
+        // Action pills row (Watch, Schedule, Favorite)
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(Color(0xFF0B1220))
-                .padding(horizontal = 8.dp, vertical = 7.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            VistaarPillButton(
+                text = "Watch Live",
+                icon = Icons.Rounded.PlayArrow,
+                isPrimary = true,
+                onClick = onPlay,
+                height = 40.dp,
+                testTag = "inspector_watch_btn",
+            )
+            VistaarPillButton(
+                text = "Schedule",
+                icon = Icons.Rounded.CalendarMonth,
+                onClick = onOpenFullSchedule,
+                height = 40.dp,
+                testTag = "inspector_epg_btn",
+            )
+            VistaarCircleIconButton(
+                icon = if (isFavorite) Icons.Rounded.Star else Icons.Rounded.StarBorder,
+                contentDescription = if (isFavorite) "Remove favorite" else "Add favorite",
+                iconTint = if (isFavorite) VistaarStar else VistaarText,
+                onClick = onToggleFavorite,
+                size = 40.dp,
+                testTag = "inspector_fav_btn",
+            )
+        }
+
+        Spacer(modifier = Modifier.height(14.dp))
+
+        // Compact 3-day schedule header inside inspector
+        Row(
+            modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             listOf(-1 to "Yesterday", 0 to "Today", 1 to "Tomorrow").forEach { (off, label) ->
@@ -779,17 +827,21 @@ fun IptvInspectorPane(
                 )
             }
         }
+        Spacer(modifier = Modifier.height(8.dp))
 
-        HorizontalDivider(color = ObsidianOutline.copy(alpha = 0.45f))
-
-        // Schedule List
         EpgScheduleList(
             programs = programs,
             dayOffset = dayOffset,
             isLoading = isLoading,
-            channelName = item?.channel?.name.orEmpty(),
-            onPlayLive = { item?.let { onPlay(it.channel) } },
+            channelName = ch.name,
+            onPlayLive = onPlay,
             modifier = Modifier.weight(1f),
+        )
+
+        Spacer(modifier = Modifier.height(6.dp))
+        VistaarKeyHintRow(
+            hints = listOf("OK to watch", "★ favourite", "◀ categories"),
+            modifier = Modifier.fillMaxWidth(),
         )
     }
 }
@@ -811,18 +863,18 @@ fun IptvEpgModalDialog(
     ) {
         Surface(
             modifier = Modifier
-                .fillMaxWidth(0.95f)
-                .heightIn(min = 320.dp, max = 560.dp)
+                .fillMaxWidth(0.92f)
+                .heightIn(min = 340.dp, max = 580.dp)
                 .testTag("epg_modal_dialog"),
-            shape = RoundedCornerShape(16.dp),
-            color = ObsidianSurface,
-            border = BorderStroke(1.dp, ElectricCrimson.copy(alpha = 0.45f)),
+            shape = RoundedCornerShape(24.dp),
+            color = VistaarSurface,
+            border = BorderStroke(1.dp, VistaarHair),
         ) {
             Column(modifier = Modifier.fillMaxSize()) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                        .padding(horizontal = 18.dp, vertical = 14.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
@@ -830,49 +882,57 @@ fun IptvEpgModalDialog(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier.weight(1f),
                     ) {
-                        IptvChannelLogo(logoUrl = item.channel.logo, channelName = item.channel.name, size = 38.dp)
-                        Spacer(modifier = Modifier.width(10.dp))
+                        IptvChannelLogo(
+                            logoUrl = item.channel.logo,
+                            channelName = item.channel.name,
+                            size = 42.dp,
+                            cornerRadius = 11.dp,
+                        )
+                        Spacer(modifier = Modifier.width(12.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "${IptvViewModel.padChannelNumber(item.number)} • ${item.channel.name}",
-                                color = TextPrimary,
-                                fontSize = 15.sp,
-                                fontWeight = FontWeight.ExtraBold,
+                                text = item.channel.name,
+                                color = VistaarText,
+                                fontSize = 16.sp,
+                                fontWeight = FontWeight.Bold,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
                             Text(
-                                text = item.channel.cat,
-                                color = TextSecondary,
-                                fontSize = 11.sp,
+                                text = "CH ${IptvViewModel.padChannelNumber(item.number)} · ${item.channel.cat.ifBlank { "Live TV" }}",
+                                color = VistaarMuted,
+                                fontSize = 11.5.sp,
                             )
                         }
                     }
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        IptvActionPillButton(
-                            text = "▶ Watch",
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        VistaarPillButton(
+                            text = "Watch",
+                            icon = Icons.Rounded.PlayArrow,
                             isPrimary = true,
                             onClick = onPlay,
+                            height = 36.dp,
                             testTag = "epg_modal_watch_btn",
                         )
-                        Spacer(modifier = Modifier.width(4.dp))
-                        IconButton(onClick = onDismiss, modifier = Modifier.size(36.dp)) {
-                            Icon(
-                                imageVector = Icons.Rounded.Close,
-                                contentDescription = "Close EPG",
-                                tint = TextPrimary,
-                            )
-                        }
+                        VistaarCircleIconButton(
+                            icon = Icons.Rounded.Close,
+                            contentDescription = "Close EPG",
+                            onClick = onDismiss,
+                            size = 36.dp,
+                        )
                     }
                 }
 
-                HorizontalDivider(color = ObsidianOutline.copy(alpha = 0.45f))
+                HorizontalDivider(color = VistaarHair)
 
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(Color(0xFF0B1220))
-                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                        .background(VistaarSurface2)
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     listOf(-1 to "Yesterday", 0 to "Today", 1 to "Tomorrow").forEach { (off, label) ->
@@ -913,14 +973,14 @@ private fun EpgScheduleList(
         Box(modifier = modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 CircularProgressIndicator(
-                    color = ElectricCrimson,
+                    color = VistaarAccent,
                     strokeWidth = 2.5.dp,
-                    modifier = Modifier.size(28.dp),
+                    modifier = Modifier.size(26.dp),
                 )
                 Spacer(modifier = Modifier.height(8.dp))
                 Text(
-                    text = "Loading EPG…",
-                    color = TextSecondary,
+                    text = "Loading schedule…",
+                    color = VistaarMuted,
                     fontSize = 12.sp,
                 )
             }
@@ -932,21 +992,21 @@ private fun EpgScheduleList(
         Box(
             modifier = modifier
                 .fillMaxWidth()
-                .padding(20.dp),
+                .padding(18.dp),
             contentAlignment = Alignment.Center,
         ) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(
-                    text = if (channelName.isNotBlank()) "No schedule entries for $channelName" else "Select a channel for EPG",
-                    color = TextSecondary,
+                    text = if (channelName.isNotBlank()) "No schedule entries for $channelName" else "Select a channel for guide",
+                    color = VistaarMuted,
                     fontSize = 12.sp,
                 )
                 if (onRetry != null) {
                     Spacer(modifier = Modifier.height(10.dp))
-                    IptvActionPillButton(
+                    VistaarPillButton(
                         text = "Retry EPG",
-                        isPrimary = false,
                         onClick = onRetry,
+                        height = 36.dp,
                     )
                 }
             }
@@ -957,47 +1017,43 @@ private fun EpgScheduleList(
     val now = System.currentTimeMillis()
     LazyColumn(
         modifier = modifier.fillMaxWidth(),
-        contentPadding = PaddingValues(10.dp),
-        verticalArrangement = Arrangement.spacedBy(7.dp),
+        contentPadding = PaddingValues(vertical = 4.dp, horizontal = 2.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         items(programs, key = { "${it.channelId}_${it.startEpochMs}_${it.title}" }) { prog ->
             val isLive = dayOffset == 0 && prog.startEpochMs > 0L && prog.endEpochMs > prog.startEpochMs &&
                 now in prog.startEpochMs until prog.endEpochMs
-            val cardShape = RoundedCornerShape(9.dp)
+            val cardShape = RoundedCornerShape(12.dp)
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(cardShape)
-                    .background(if (isLive) ElectricCrimson.copy(alpha = 0.14f) else IptvRowBg, cardShape)
+                    .background(if (isLive) VistaarSel else Color.White.copy(alpha = 0.03f), cardShape)
                     .border(
                         width = 1.dp,
-                        color = if (isLive) ElectricCrimson else ObsidianOutline.copy(alpha = 0.4f),
+                        color = if (isLive) VistaarAccent.copy(alpha = 0.55f) else VistaarHair,
                         shape = cardShape,
                     )
                     .let { mod -> if (isLive) mod.clickable(onClick = onPlayLive) else mod }
-                    .padding(9.dp),
+                    .padding(horizontal = 12.dp, vertical = 9.dp),
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     if (isLive) {
-                        SmallPillTag(
-                            text = "ON AIR",
-                            bg = IptvLiveRed,
-                            border = IptvLiveRed,
-                            fg = Color.White,
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
+                        VistaarLiveBadge(text = "NOW")
+                        Spacer(modifier = Modifier.width(7.dp))
                     }
                     Text(
                         text = "${EpgProgram.formatClockTime(prog.startEpochMs)} – ${EpgProgram.formatClockTime(prog.endEpochMs)}",
-                        color = TextSecondary,
-                        fontSize = 10.5.sp,
-                        fontWeight = FontWeight.Bold,
+                        color = if (isLive) VistaarAccent else VistaarMuted,
+                        fontSize = 11.sp,
+                        fontFamily = JetBrainsMonoFontFamily,
+                        fontWeight = FontWeight.Medium,
                     )
                     if (prog.category.isNotBlank()) {
                         Text(
-                            text = " • ${prog.category}",
-                            color = TextMuted,
-                            fontSize = 10.sp,
+                            text = " · ${prog.category}",
+                            color = VistaarDim,
+                            fontSize = 10.5.sp,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
@@ -1006,40 +1062,18 @@ private fun EpgScheduleList(
                 Spacer(modifier = Modifier.height(3.dp))
                 Text(
                     text = prog.title,
-                    color = TextPrimary,
-                    fontSize = 12.5.sp,
-                    fontWeight = FontWeight.ExtraBold,
-                    maxLines = 2,
+                    color = VistaarText,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                if (prog.description.isNotBlank()) {
-                    Spacer(modifier = Modifier.height(2.dp))
-                    Text(
-                        text = prog.description,
-                        color = TextSecondary,
-                        fontSize = 11.sp,
-                        lineHeight = 15.sp,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
                 if (isLive) {
                     Spacer(modifier = Modifier.height(6.dp))
-                    val pct = IptvViewModel.calcProgressFraction(prog.startEpochMs, prog.endEpochMs)
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(3.dp)
-                            .clip(RoundedCornerShape(99.dp))
-                            .background(ObsidianOutline.copy(alpha = 0.5f)),
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth(pct)
-                                .fillMaxHeight()
-                                .background(ElectricCrimson),
-                        )
-                    }
+                    VistaarProgressBar(
+                        progress = IptvViewModel.calcProgressFraction(prog.startEpochMs, prog.endEpochMs),
+                        height = 2.5.dp,
+                    )
                 }
             }
         }
@@ -1052,44 +1086,18 @@ fun IptvActionPillButton(
     isPrimary: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    textColor: Color = TextPrimary,
+    textColor: Color = VistaarText,
     testTag: String = "",
 ) {
-    val interactionSource = remember { MutableInteractionSource() }
-    val isFocused by interactionSource.collectIsFocusedAsState()
-    val shape = RoundedCornerShape(8.dp)
-    val bgBrush = if (isPrimary) {
-        Brush.horizontalGradient(listOf(BroadcastCyan, Color(0xFF0284C7)))
-    } else {
-        Brush.horizontalGradient(listOf(ObsidianSurfaceBright, ObsidianSurfaceBright))
-    }
-    Box(
-        modifier = modifier
-            .then(if (testTag.isNotEmpty()) Modifier.testTag(testTag) else Modifier)
-            .height(34.dp)
-            .clip(shape)
-            .background(bgBrush, shape)
-            .border(
-                width = if (isFocused) 2.dp else 1.dp,
-                color = if (isFocused) ElectricCrimson else if (isPrimary) Color.Transparent else ObsidianOutline,
-                shape = shape,
-            )
-            .clickable(
-                interactionSource = interactionSource,
-                indication = LocalIndication.current,
-                onClick = onClick,
-            )
-            .padding(horizontal = 12.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            text = text,
-            color = if (isPrimary) Color.White else textColor,
-            fontSize = 11.5.sp,
-            fontWeight = FontWeight.ExtraBold,
-            maxLines = 1,
-        )
-    }
+    VistaarPillButton(
+        text = text,
+        onClick = onClick,
+        modifier = modifier,
+        isPrimary = isPrimary,
+        textColor = textColor,
+        height = 36.dp,
+        testTag = testTag,
+    )
 }
 
 @Composable
@@ -1101,17 +1109,22 @@ fun IptvDayTabButton(
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val isFocused by interactionSource.collectIsFocusedAsState()
-    val shape = RoundedCornerShape(7.dp)
+    val bg = when {
+        isFocused -> VistaarText
+        isActive -> VistaarSel
+        else -> Color.White.copy(alpha = 0.04f)
+    }
+    val fg = when {
+        isFocused -> VistaarInk
+        isActive -> VistaarText
+        else -> VistaarMuted
+    }
     Box(
         modifier = modifier
-            .height(30.dp)
-            .clip(shape)
-            .background(if (isActive) BroadcastCyan else IptvRowBg, shape)
-            .border(
-                width = if (isFocused) 2.dp else 1.dp,
-                color = if (isFocused || isActive) ElectricCrimson else ObsidianOutline.copy(alpha = 0.5f),
-                shape = shape,
-            )
+            .height(32.dp)
+            .clip(CircleShape)
+            .background(bg, CircleShape)
+            .border(1.dp, if (isFocused) Color.Transparent else VistaarHair, CircleShape)
             .clickable(
                 interactionSource = interactionSource,
                 indication = LocalIndication.current,
@@ -1121,9 +1134,9 @@ fun IptvDayTabButton(
     ) {
         Text(
             text = label,
-            color = if (isActive || isFocused) Color.White else TextSecondary,
-            fontSize = 11.sp,
-            fontWeight = FontWeight.Bold,
+            color = fg,
+            fontSize = 11.5.sp,
+            fontWeight = FontWeight.SemiBold,
             maxLines = 1,
         )
     }
@@ -1138,17 +1151,17 @@ fun SmallPillTag(
 ) {
     Box(
         modifier = Modifier
-            .clip(RoundedCornerShape(4.dp))
+            .clip(CircleShape)
             .background(bg)
-            .border(1.dp, border, RoundedCornerShape(4.dp))
-            .padding(horizontal = 5.dp, vertical = 1.dp),
+            .border(1.dp, border, CircleShape)
+            .padding(horizontal = 7.dp, vertical = 2.dp),
     ) {
         Text(
             text = text,
             color = fg,
-            fontSize = 8.5.sp,
-            fontWeight = FontWeight.ExtraBold,
-            letterSpacing = 0.4.sp,
+            fontSize = 9.sp,
+            fontWeight = FontWeight.Bold,
+            letterSpacing = 0.5.sp,
         )
     }
 }
@@ -1164,15 +1177,16 @@ fun IptvAppUpdateDialog(
     AlertDialog(
         onDismissRequest = onDismiss,
         modifier = Modifier.testTag("app_update_dialog"),
-        containerColor = ObsidianSurface,
-        titleContentColor = TextPrimary,
-        textContentColor = TextSecondary,
+        containerColor = VistaarSurface,
+        titleContentColor = VistaarText,
+        textContentColor = VistaarMuted,
+        shape = RoundedCornerShape(24.dp),
         icon = {
             Icon(
                 imageVector = Icons.Rounded.SystemUpdate,
                 contentDescription = stringResource(R.string.update_dialog_title),
-                tint = ElectricCrimson,
-                modifier = Modifier.size(32.dp),
+                tint = VistaarAccent,
+                modifier = Modifier.size(30.dp),
             )
         },
         title = {
@@ -1185,14 +1199,15 @@ fun IptvAppUpdateDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Surface(
-                    shape = RoundedCornerShape(10.dp),
-                    color = ObsidianSurfaceHigh,
+                    shape = RoundedCornerShape(12.dp),
+                    color = VistaarSurface2,
+                    border = BorderStroke(1.dp, VistaarHair),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
@@ -1203,14 +1218,15 @@ fun IptvAppUpdateDialog(
                                 info.latestVersionName,
                             ),
                             style = MaterialTheme.typography.labelLarge,
-                            color = TextPrimary,
+                            color = VistaarText,
+                            fontFamily = JetBrainsMonoFontFamily,
                             fontWeight = FontWeight.Bold,
                         )
                         if (sizeText.isNotEmpty()) {
                             Text(
                                 text = sizeText,
                                 style = MaterialTheme.typography.labelMedium,
-                                color = ElectricCrimson,
+                                color = VistaarAccent,
                                 fontWeight = FontWeight.SemiBold,
                             )
                         }
@@ -1220,23 +1236,24 @@ fun IptvAppUpdateDialog(
                     Text(
                         text = info.releaseNotes,
                         style = MaterialTheme.typography.bodyMedium,
-                        color = TextPrimary,
+                        color = VistaarText,
                     )
                 }
                 Text(
                     text = stringResource(R.string.update_install_hint),
                     style = MaterialTheme.typography.bodySmall,
-                    color = TextSecondary,
+                    color = VistaarMuted,
                 )
             }
         },
         confirmButton = {
             Button(
                 onClick = onUpdateNow,
+                shape = CircleShape,
                 modifier = Modifier.testTag("update_now_button"),
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = BroadcastCyan,
-                    contentColor = Color.White,
+                    containerColor = VistaarText,
+                    contentColor = VistaarInk,
                 ),
             ) {
                 Text(
@@ -1251,13 +1268,13 @@ fun IptvAppUpdateDialog(
                     onClick = onViewReleaseNotes,
                     modifier = Modifier.testTag("update_notes_button"),
                 ) {
-                    Text(stringResource(R.string.update_release_page), color = ElectricCrimson)
+                    Text(stringResource(R.string.update_release_page), color = VistaarAccent)
                 }
                 TextButton(
                     onClick = onDismiss,
                     modifier = Modifier.testTag("update_later_button"),
                 ) {
-                    Text(stringResource(R.string.update_later), color = TextSecondary)
+                    Text(stringResource(R.string.update_later), color = VistaarMuted)
                 }
             }
         },

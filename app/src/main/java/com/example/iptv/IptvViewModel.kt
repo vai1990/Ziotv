@@ -26,7 +26,9 @@ import java.util.Calendar
 import java.util.Locale
 
 enum class IptvTab {
+    HOME,
     CHANNELS,
+    HD,
     TV_GUIDE,
     FAVORITES,
     RECENTS,
@@ -51,9 +53,10 @@ data class IptvUiState(
     val filteredChannels: List<NumberedChannel> = emptyList(),
     val groups: List<GroupCount> = emptyList(),
     val languages: List<GroupCount> = emptyList(),
-    val activeTab: IptvTab = IptvTab.CHANNELS,
+    val activeTab: IptvTab = IptvTab.HOME,
     val selectedCategory: String = "All",
     val selectedLanguage: String = "All",
+    val liveByGenre: Boolean = true,
     val isLangStripOpen: Boolean = false,
     val isSearchOpen: Boolean = false,
     val searchQuery: String = "",
@@ -277,7 +280,13 @@ class IptvViewModel(application: Application) : AndroidViewModel(application) {
                 }
                 pool = state.recentKeys.mapNotNull { byKey[it] }
             }
-            IptvTab.CHANNELS, IptvTab.TV_GUIDE -> {
+            IptvTab.HD -> {
+                pool = pool.filter { isHdChannel(it.channel) }
+                if (state.selectedCategory != "All") {
+                    pool = pool.filter { it.channel.cat.ifBlank { "Live TV" } == state.selectedCategory }
+                }
+            }
+            IptvTab.HOME, IptvTab.CHANNELS, IptvTab.TV_GUIDE -> {
                 if (state.selectedCategory != "All") {
                     pool = pool.filter { it.channel.cat.ifBlank { "Live TV" } == state.selectedCategory }
                 }
@@ -326,7 +335,8 @@ class IptvViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update { state ->
             val next = state.copy(
                 activeTab = tab,
-                selectedCategory = if (tab == IptvTab.FAVORITES || tab == IptvTab.RECENTS) "All" else state.selectedCategory,
+                selectedCategory = if (tab == IptvTab.FAVORITES || tab == IptvTab.RECENTS || tab == IptvTab.HOME || tab == IptvTab.HD) "All" else state.selectedCategory,
+                selectedLanguage = if (tab == IptvTab.HOME || tab == IptvTab.HD) "All" else state.selectedLanguage,
             )
             recomputeFiltered(next)
         }
@@ -335,7 +345,7 @@ class IptvViewModel(application: Application) : AndroidViewModel(application) {
 
     fun selectCategory(category: String) {
         _uiState.update { state ->
-            val nextTab = if (state.activeTab == IptvTab.FAVORITES || state.activeTab == IptvTab.RECENTS) {
+            val nextTab = if (state.activeTab == IptvTab.FAVORITES || state.activeTab == IptvTab.RECENTS || state.activeTab == IptvTab.HOME) {
                 IptvTab.CHANNELS
             } else {
                 state.activeTab
@@ -349,6 +359,18 @@ class IptvViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update { state ->
             recomputeFiltered(state.copy(selectedLanguage = lang))
         }
+    }
+
+    fun setLiveByGenre(byGenre: Boolean) {
+        _uiState.update { state ->
+            val next = state.copy(
+                liveByGenre = byGenre,
+                selectedCategory = if (byGenre) state.selectedCategory else "All",
+                selectedLanguage = if (!byGenre) state.selectedLanguage else "All",
+            )
+            recomputeFiltered(next)
+        }
+        _uiState.value.inspectedChannel?.let { selectInspectedChannel(it, debounceMs = 120L) }
     }
 
     fun toggleLangStrip() {
@@ -577,8 +599,8 @@ class IptvViewModel(application: Application) : AndroidViewModel(application) {
             toggleSearch(false)
             return true
         }
-        if (s.activeTab != IptvTab.CHANNELS) {
-            selectTab(IptvTab.CHANNELS)
+        if (s.activeTab != IptvTab.HOME) {
+            selectTab(IptvTab.HOME)
             return true
         }
         if (s.selectedCategory != "All" || s.selectedLanguage != "All") {
@@ -624,6 +646,11 @@ class IptvViewModel(application: Application) : AndroidViewModel(application) {
             if (trimmed.isEmpty()) return ""
             return trimmed.substring(0, 1).uppercase(Locale.US) + trimmed.substring(1).lowercase(Locale.US)
         }
+
+        private val hdRegex = Regex("\\b(hd|fhd|uhd|4k|1080p?|720p?)\\b", RegexOption.IGNORE_CASE)
+
+        fun isHdChannel(channel: Channel): Boolean =
+            hdRegex.containsMatchIn(channel.name) || hdRegex.containsMatchIn(channel.cat)
 
         fun lookupEpg(channel: Channel, summary: Map<String, EpgNowNext>): EpgNowNext? {
             if (summary.isEmpty()) return null

@@ -1,9 +1,9 @@
 {
-  "versionCode": 15,
-  "versionName": "2.4",
+  "versionCode": 16,
+  "versionName": "2.5",
   "apkUrl": "https://github.com/vai1990/Ziotv/releases/latest/download/app-debug.apk",
   "releaseUrl": "https://github.com/vai1990/Ziotv/releases/latest",
-  "sha256": "caee439c9596db9a379a661d8953dc3e99e016b11f0c0e5cbb338a9cbaa52702",
-  "sizeBytes": 22115563,
-  "notes": "Fixed HEVC (video/hevc 1280x720) playback on Fire TV Stick 2nd Gen (Fire OS 5 / MT8127): re-enabled exceedRendererCapabilitiesIfNecessary with H.264/HEVC preference so HEVC-only JioTV HD channels (like Star Plus HD) decode via non-secure HW/SW decoders instead of being rejected, fixed error dialog button wrapping, and added decoder diagnostics."
+  "sha256": "ccf243131c2957b7c281729fd0a2463a64de7a668d32e3eba5f30699c52d2b04",
+  "sizeBytes": 22202305,
+  "notes": "Vistaar-inspired UI redesign: near-black tvOS palette (#07080A) with sky-blue accent (#5AA9FF), frosted glass pill navigation header (Home, Live TV, HD, Guide, Favourites), white-fill focus inversion for Fire TV remote navigation, atmospheric gradient artwork cards, 3-pane Live TV with Genre/Language toggle, refreshed player overlay & TV banner. Preserves all Fire OS 5 / API 22 playback, TLS, ClearKey L3 DRM, and HEVC fixes."
 }

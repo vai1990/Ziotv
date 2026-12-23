@@ -28,7 +28,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
 
         LegacyTlsHelper.init(this)
-        window.setBackgroundDrawable(ColorDrawable(AndroidColor.parseColor("#070B14")))
+        window.setBackgroundDrawable(ColorDrawable(AndroidColor.parseColor("#07080A")))
 
         // Apply edge-to-edge on Android 6.0+ (API 23+); avoid Fire OS 5 / API 22 TV DecorView issues
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
@@ -62,6 +62,7 @@ class MainActivity : ComponentActivity() {
                     onSelectCategory = viewModel::selectCategory,
                     onSelectLanguage = viewModel::selectLanguage,
                     onToggleLangStrip = viewModel::toggleLangStrip,
+                    onSetLiveByGenre = viewModel::setLiveByGenre,
                     onToggleSearch = viewModel::toggleSearch,
                     onSearchQueryChange = viewModel::setSearchQuery,
                     onToggleFavorite = viewModel::toggleFavorite,

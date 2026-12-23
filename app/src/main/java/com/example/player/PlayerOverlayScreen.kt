@@ -99,6 +99,9 @@ import com.example.ui.theme.ObsidianSurface
 import com.example.ui.theme.ObsidianSurfaceHigh
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
+import com.example.ui.theme.VistaarInk
+import com.example.ui.theme.VistaarLive
+import com.example.ui.theme.VistaarText
 
 @Composable
 fun PlayerOverlayScreen(
@@ -329,8 +332,8 @@ fun PlayerOverlayScreen(
 
                         Surface(
                             shape = CircleShape,
-                            color = ElectricCrimson.copy(alpha = 0.92f),
-                            shadowElevation = 10.dp,
+                            color = VistaarText,
+                            shadowElevation = 12.dp,
                             modifier = Modifier
                                 .size(64.dp)
                                 .clickable(onClick = onPlayPause)
@@ -340,7 +343,7 @@ fun PlayerOverlayScreen(
                                 Icon(
                                     imageVector = if (state.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
                                     contentDescription = stringResource(R.string.cd_play_pause),
-                                    tint = Color.White,
+                                    tint = VistaarInk,
                                     modifier = Modifier.size(34.dp),
                                 )
                             }
@@ -537,26 +540,25 @@ private fun LivePulseBadge() {
     )
     Surface(
         shape = RoundedCornerShape(999.dp),
-        color = ElectricCrimson.copy(alpha = 0.2f),
-        border = BorderStroke(1.dp, ElectricCrimson.copy(alpha = 0.5f)),
+        color = VistaarLive,
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             Box(
                 modifier = Modifier
-                    .size(6.dp)
+                    .size(5.dp)
                     .alpha(pulseAlpha)
                     .clip(CircleShape)
-                    .background(ElectricCrimson),
+                    .background(Color.White),
             )
             Text(
                 text = stringResource(R.string.label_live),
                 style = MaterialTheme.typography.labelSmall,
                 color = Color.White,
-                fontWeight = FontWeight.Bold,
+                fontWeight = FontWeight.ExtraBold,
             )
         }
     }
@@ -669,29 +671,30 @@ private fun ErrorOverlayCard(
     modifier: Modifier = Modifier,
 ) {
     Surface(
-        shape = RoundedCornerShape(20.dp),
-        color = ObsidianSurface.copy(alpha = 0.95f),
-        border = BorderStroke(1.dp, ElectricCrimson.copy(alpha = 0.45f)),
+        shape = RoundedCornerShape(24.dp),
+        color = ObsidianSurfaceHigh.copy(alpha = 0.96f),
+        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.12f)),
         modifier = modifier
             .widthIn(max = 460.dp)
             .padding(horizontal = 24.dp)
             .testTag("player_error_card"),
     ) {
         Column(
-            modifier = Modifier.padding(20.dp),
+            modifier = Modifier.padding(22.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Icon(
                 imageVector = Icons.Filled.ErrorOutline,
                 contentDescription = null,
-                tint = ElectricCrimson,
+                tint = VistaarLive,
                 modifier = Modifier.size(36.dp),
             )
             Text(
                 text = channelName,
                 style = MaterialTheme.typography.titleMedium,
                 color = TextPrimary,
+                fontWeight = FontWeight.SemiBold,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -702,24 +705,29 @@ private fun ErrorOverlayCard(
             )
             Row(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.padding(top = 4.dp),
+                modifier = Modifier.padding(top = 6.dp),
             ) {
                 Button(
                     onClick = onRetry,
-                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = ElectricCrimson),
+                    shape = CircleShape,
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = VistaarText,
+                        contentColor = VistaarInk,
+                    ),
                     modifier = Modifier.testTag("player_retry_button"),
                 ) {
                     Icon(Icons.Filled.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text(stringResource(R.string.label_retry), maxLines = 1, softWrap = false)
+                    Text(stringResource(R.string.label_retry), fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
                 }
                 if (hasNextChannel) {
                     Button(
                         onClick = onNextChannel,
+                        shape = CircleShape,
                         contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = ObsidianSurfaceHigh,
+                            containerColor = Color.White.copy(alpha = 0.14f),
                             contentColor = TextPrimary,
                         ),
                         modifier = Modifier.testTag("player_error_next_button"),
@@ -731,9 +739,10 @@ private fun ErrorOverlayCard(
                 }
                 Button(
                     onClick = onOpenChannels,
+                    shape = CircleShape,
                     contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = ObsidianSurfaceHigh,
+                        containerColor = Color.White.copy(alpha = 0.14f),
                         contentColor = TextPrimary,
                     ),
                     modifier = Modifier.testTag("player_error_channels_button"),
